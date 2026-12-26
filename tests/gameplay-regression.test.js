@@ -51,3 +51,48 @@ function edgeCounts(g){const p=g.attributes.position,ix=g.index.array,counts=new
 function volume(g){const p=g.attributes.position,ix=g.index?.array,count=ix?ix.length:p.count,at=k=>ix?ix[k]:k;let sum=0;for(let i=0;i<count;i+=3){const a=new THREE.Vector3(p.getX(at(i)),p.getY(at(i)),p.getZ(at(i))),b=new THREE.Vector3(p.getX(at(i+1)),p.getY(at(i+1)),p.getZ(at(i+1))),c=new THREE.Vector3(p.getX(at(i+2)),p.getY(at(i+2)),p.getZ(at(i+2)));sum+=a.dot(new THREE.Vector3().crossVectors(b,c))/6;}return Math.abs(sum);}
 test('geometry splitter: closed halves, no degenerate faces, volume conserved',()=>{const g=new THREE.SphereGeometry(1,24,16).toNonIndexed(),r=sliceGeometry(g,new THREE.Plane(new THREE.Vector3(1,.23,.11).normalize(),-.07));assert.ok(r);for(const h of [r.positive,r.negative]){const edges=edgeCounts(h),bad=edges.filter(([,count])=>count!==2);assert.equal(bad.length,0,`non-manifold geometric edges: ${bad.length}; sample=${JSON.stringify(bad.slice(0,12))}`);const p=h.attributes.position,ix=h.index.array;for(let i=0;i<ix.length;i+=3){const a=new THREE.Vector3(p.getX(ix[i]),p.getY(ix[i]),p.getZ(ix[i])),b=new THREE.Vector3(p.getX(ix[i+1]),p.getY(ix[i+1]),p.getZ(ix[i+1])),c=new THREE.Vector3(p.getX(ix[i+2]),p.getY(ix[i+2]),p.getZ(ix[i+2]));assert.ok(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).length()>1e-12);}}assert.ok(Math.abs(volume(r.positive)+volume(r.negative)-volume(g))/volume(g)<.015);});
 test('geometry splitter: recursive cuts retain closed edge topology',()=>{const g=new THREE.SphereGeometry(1,20,14).toNonIndexed(),a=sliceGeometry(g,new THREE.Plane(new THREE.Vector3(1,.17,.08).normalize(),-.02));assert.ok(a);const b=sliceGeometry(a.positive,new THREE.Plane(new THREE.Vector3(.13,1,.19).normalize(),-.04));assert.ok(b);for(const h of [a.negative,b.positive,b.negative]){const edges=edgeCounts(h),bad=edges.filter(([,count])=>count!==2);assert.equal(bad.length,0,`non-manifold geometric edges: ${bad.length}; sample=${JSON.stringify(bad.slice(0,12))}`);}});
+
+
+// Deterministic geometry stress: many orientations and offsets, including
+// repeated cuts of already-clipped convex fragments. No random seed drift.
+test('geometry stress: 24 deterministic orientations and recursive cuts stay watertight',()=>{
+ let seed=0x5eed1234;
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/0x100000000;};
+ const assertClosed=(g,label)=>{
+  assert.ok(g,label+' geometry missing');
+  const bad=edgeCounts(g).filter(([,count])=>count!==2);
+  assert.equal(bad.length,0,label+' has non-manifold edges: '+JSON.stringify(bad.slice(0,6)));
+  const p=g.attributes.position,ix=g.index.array;
+  for(let i=0;i<ix.length;i+=3){
+   const a=new THREE.Vector3(p.getX(ix[i]),p.getY(ix[i]),p.getZ(ix[i]));
+   const b=new THREE.Vector3(p.getX(ix[i+1]),p.getY(ix[i+1]),p.getZ(ix[i+1]));
+   const c=new THREE.Vector3(p.getX(ix[i+2]),p.getY(ix[i+2]),p.getZ(ix[i+2]));
+   assert.ok(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).length()>1e-12,label+' contains degenerate face');
+  }
+ };
+ const geometries=[
+  ()=>new THREE.SphereGeometry(1,20,14).toNonIndexed(),
+  ()=>new THREE.IcosahedronGeometry(1,2).toNonIndexed()
+ ];
+ let successfulCuts=0;
+ for(let scenario=0;scenario<24;scenario++){
+  const g=geometries[scenario%geometries.length]();
+  const normal=()=>new THREE.Vector3(rand()*2-1,rand()*2-1,rand()*2-1).normalize();
+  const first=sliceGeometry(g,new THREE.Plane(normal(),(rand()-.5)*.24));
+  assert.ok(first,'scenario '+scenario+' first cut rejected');
+  assertClosed(first.positive,'scenario '+scenario+' first positive');
+  assertClosed(first.negative,'scenario '+scenario+' first negative');
+  const before=volume(g),after=volume(first.positive)+volume(first.negative);
+  assert.ok(Math.abs(after-before)/before<.02,'scenario '+scenario+' first cut volume drift');
+  successfulCuts++;
+  const second=sliceGeometry(first.positive,new THREE.Plane(normal(),(rand()-.5)*.12));
+  assert.ok(second,'scenario '+scenario+' recursive cut rejected');
+  assertClosed(second.positive,'scenario '+scenario+' recursive positive');
+  assertClosed(second.negative,'scenario '+scenario+' recursive negative');
+  const split=volume(second.positive)+volume(second.negative);
+  assert.ok(Math.abs(split-volume(first.positive))/volume(first.positive)<.025,'scenario '+scenario+' recursive volume drift');
+  successfulCuts++;
+  g.dispose();first.positive.dispose();first.negative.dispose();second.positive.dispose();second.negative.dispose();
+ }
+ assert.equal(successfulCuts,48,'all 48 deterministic cuts must complete');
+});
