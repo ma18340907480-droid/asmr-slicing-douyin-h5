@@ -27,8 +27,34 @@ export function sliceGeometry(input,plane){
  const faces=THREE.ShapeUtils.triangulateShape(contour,[]);if(!faces.length){if(src!==input)src.dispose();return null;}
  // Earcut may omit collinear boundary vertices. Restore every contour subdivision
  // on each triangle edge so cap boundary edges exactly match clipped surface edges.
- const cap=[];for(const face of faces){const boundary=[];for(let e=0;e<3;e++){const ia=face[e],ib=face[(e+1)%3],a=contour[ia],b=contour[ib],dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy,pts=[];for(let k=0;k<contour.length;k++){const q=contour[k],t=len2?((q.x-a.x)*dx+(q.y-a.y)*dy)/len2:0,cross=Math.abs((q.x-a.x)*dy-(q.y-a.y)*dx);if(t>=-1e-6&&t<1-1e-6&&cross<=1e-6*Math.max(1,Math.sqrt(len2)))pts.push({k,t});}pts.sort((x,y)=>x.t-y.t);for(const q of pts)if(boundary.at(-1)!==q.k)boundary.push(q.k);}
- const center=p3[face[0]].clone().add(p3[face[1]]).add(p3[face[2]]).multiplyScalar(1/3);for(let k=0;k<boundary.length;k++){const a=p3[boundary[k]],b=p3[boundary[(k+1)%boundary.length]];if(a.distanceToSquared(b)>EPS*EPS)cap.push(...center.toArray(),...a.toArray(),...b.toArray());}}
+ const cap=[];for(const face of faces){
+  const boundary=[];
+  for(let e=0;e<3;e++){
+   const ia=face[e],ib=face[(e+1)%3],a=contour[ia],b=contour[ib],dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
+   if(!boundary.includes(ia))boundary.push(ia);
+   const pts=[];
+   for(let k=0;k<contour.length;k++){
+    if(k===ia||k===ib)continue;
+    const q=contour[k],t=len2?((q.x-a.x)*dx+(q.y-a.y)*dy)/len2:0;
+    const distance=Math.abs((q.x-a.x)*dy-(q.y-a.y)*dx);
+    // Only accept points strictly inside this edge. The previous inclusive
+    // tolerance admitted points just beyond edge endpoints, duplicating
+    // boundary vertices and creating overlapping/non-manifold cap triangles.
+    if(t>1e-7&&t<1-1e-7&&distance<=1e-8*Math.max(1,Math.sqrt(len2)))pts.push({k,t});
+   }
+   pts.sort((x,y)=>x.t-y.t);
+   for(const q of pts)if(!boundary.includes(q.k))boundary.push(q.k);
+  }
+  if(boundary.length<3)continue;
+  const a2=contour[face[0]],b2=contour[face[1]],c2=contour[face[2]];
+  const faceArea=Math.abs((b2.x-a2.x)*(c2.y-a2.y)-(b2.y-a2.y)*(c2.x-a2.x));
+  if(faceArea<EPS*EPS)continue;
+  const capCenter=p3[face[0]].clone().add(p3[face[1]]).add(p3[face[2]]).multiplyScalar(1/3);
+  for(let k=0;k<boundary.length;k++){
+   const a=p3[boundary[k]],b=p3[boundary[(k+1)%boundary.length]];
+   if(a.distanceToSquared(b)>EPS*EPS)cap.push(...capCenter.toArray(),...a.toArray(),...b.toArray());
+  }
+ }
  if(cap.length<9){if(src!==input)src.dispose();return null;}
  const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a,surface.length/3);};
  const out={positive:make(pos,true),negative:make(neg,false),center,normal:n};if(src!==input)src.dispose();return out;
