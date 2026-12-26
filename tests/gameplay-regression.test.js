@@ -89,7 +89,8 @@ test('geometry stress: 24 deterministic orientations and recursive cuts stay wat
   const before=volume(g),after=volume(first.positive)+volume(first.negative);
   assert.ok(Math.abs(after-before)/before<.02,'scenario '+scenario+' first cut volume drift');
   successfulCuts++;
-  const second=sliceGeometry(first.positive,new THREE.Plane(normal(),(rand()-.5)*.12));
+  const secondDiagnostic={};
+  const second=sliceGeometry(first.positive,new THREE.Plane(normal(),(rand()-.5)*.12),secondDiagnostic);
   assert.ok(second,'scenario '+scenario+' recursive cut rejected');
   assertClosed(second.positive,'scenario '+scenario+' recursive positive',secondDiagnostic);
   assertClosed(second.negative,'scenario '+scenario+' recursive negative',secondDiagnostic);

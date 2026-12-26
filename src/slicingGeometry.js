@@ -149,7 +149,8 @@ export function sliceGeometry(input,plane,diagnostics=null){
  for(const tri of triangles){
   const a=p3[tri[0]],b=p3[tri[1]],c=p3[tri[2]];
   const signed=(contour[tri[1]].x-contour[tri[0]].x)*(contour[tri[2]].y-contour[tri[0]].y)-(contour[tri[1]].y-contour[tri[0]].y)*(contour[tri[2]].x-contour[tri[0]].x);
-  if(Math.abs(signed)<=EPS)continue;
+  // Keep valid narrow cap faces; reject only numerically zero-area triangles.
+  if(Math.abs(signed)<1e-12)continue;
   if(signed>0)cap.push(...a.toArray(),...b.toArray(),...c.toArray());
   else cap.push(...a.toArray(),...c.toArray(),...b.toArray());
  }
