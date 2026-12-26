@@ -390,4 +390,22 @@ function disposeRuntime() {
   renderer.forceContextLoss();
   if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
 }
+// Test-only diagnostics are deliberately absent from normal player sessions.
+if (new URLSearchParams(window.location.search).has('test')) {
+  window.__gameDiagnostics = () => ({
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    sceneObjects: scene.children.length,
+    fragments: cuttable.children.filter(piece => piece.userData.cuttable).map(piece => {
+      piece.updateMatrixWorld(true);
+      const bounds = getOBB(piece);
+      const bottom = bounds.center.y - projectedRadius(bounds, new THREE.Vector3(0, 1, 0));
+      const velocity = piece.userData.velocity;
+      return { position: piece.position.toArray(), velocity: velocity ? velocity.toArray() : [0, 0, 0], bottom, bounces: piece.userData.bounces || 0, moving: !!velocity };
+    }),
+    animationFramePending: animationFrameId !== 0,
+    disposed
+  });
+}
+
 window.addEventListener('pagehide', disposeRuntime, { once: true });
