@@ -43,7 +43,7 @@ const palette = [
   { name: 'FOAM · STRAWBERRY', color: 0xf27f9c, rough: .7, target: 5, label: '切成 5 块', shape: 'foam' }
 ];
 let level = 0, coins = 120, pieces = 1, soundOn = true, audioCtx = null, active = null, dragging = false, swipeStart = null, lastCutAt = 0, complete = false;
-let idleTime = 0, combo = 0, score = 0, lastSuccessfulCutAt = 0, swipeAudio = null, swipeAudioLastPoint = null;
+let idleTime = 0, combo = 0, score = 0, lastSuccessfulCutAt = 0, swipeAudio = null, swipeAudioLastPoint = null, swipeAudioLastAt = 0;
 
 function materialFor(color, roughness, cap = false) {
   return new THREE.MeshPhysicalMaterial({ color, roughness: cap ? Math.min(.95, roughness + .08) : roughness, metalness: 0.02, clearcoat: cap ? 0.03 : .22, clearcoatRoughness: .32, side: THREE.DoubleSide });
@@ -180,7 +180,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (!hit) return;
   active = hit.object;
   const p = pointerToObjectPlane(e, active); if (!p) return;
-  dragging = true; swipeStart = p; swipeAudioLastPoint = p.clone();
+  dragging = true; swipeStart = p; swipeAudioLastPoint = p.clone(); swipeAudioLastAt = performance.now();
   startSwipeAudio(currentConfig().shape);
   renderer.domElement.setPointerCapture?.(e.pointerId);
   ui.hint.style.opacity = '0';
@@ -190,8 +190,9 @@ renderer.domElement.addEventListener('pointermove', e => {
   const p = pointerToObjectPlane(e, active);
   if (!p || !swipeAudioLastPoint) return;
   const distance = p.distanceTo(swipeAudioLastPoint);
-  updateSwipeAudio(distance, Math.max(.008, clock.getDelta()), currentConfig().shape);
-  swipeAudioLastPoint.copy(p);
+  const now = performance.now();
+  updateSwipeAudio(distance, Math.max(.008, (now - swipeAudioLastAt) / 1000), currentConfig().shape);
+  swipeAudioLastAt = now; swipeAudioLastPoint.copy(p);
 });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!dragging) return;
@@ -349,4 +350,4 @@ function animate() {
   renderer.render(scene, camera);
 }
 animate();
-window.addEventListener('pagehide', () => { resizeObserver.disconnect(); renderer.dispose(); });
+window.addEventListener('pagehide', () => { stopSwipeAudio(); resizeObserver.disconnect(); renderer.dispose(); });
