@@ -76,7 +76,8 @@ test('real pointer swipe cuts a fragment and starts/stops continuous swipe audio
 test('reset restores the initial level state after a completed cut', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  const rect = await page.locator('#canvasHost canvas').boundingBox();
+  const canvas = page.locator('#canvasHost canvas');
+  const rect = await canvas.boundingBox();
   const x = rect.x + rect.width / 2;
   const y = rect.y + rect.height / 2;
   await page.mouse.move(x - 76, y);
