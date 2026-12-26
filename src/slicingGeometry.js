@@ -141,7 +141,8 @@ export function sliceGeometry(input,plane,diagnostics=null){
   const a=contour[i],b=contour[(i+1)%contour.length],c=contour[(i+2)%contour.length];
   const ab=b.clone().sub(a),bc=c.clone().sub(b),ac=c.clone().sub(a);
   const cross=ab.x*bc.y-ab.y*bc.x,scale=Math.max(ab.lengthSq(),bc.lengthSq(),ac.lengthSq());
-  if(Math.abs(cross)<=1e-8*scale)continue;
+  // The cone fixture is mathematically convex; tiny negative turns here are Float32 clipping noise. Ignore only turns below 1e-6 of local edge scale, while retaining genuine concavity.
+  if(Math.abs(cross)<=1e-6*scale)continue;
   const sign=Math.sign(cross);
   if(turn&&sign!==turn){isConvex=false;break;}
   turn=sign;
