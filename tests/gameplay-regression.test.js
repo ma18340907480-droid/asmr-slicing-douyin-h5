@@ -25,9 +25,10 @@ test('v0.4 includes combo scoring and material-aware audio', () => {
   assert.match(source, /playCutSound\(start\.distanceTo\(end\), cfg\.shape, combo\)/);
 });
 
-test('fragment floor contact uses transformed geometry bounds', () => {
-  assert.match(source, /piece\.geometry\.boundingSphere/);
-  assert.match(source, /worldCenter\.y - worldRadius/);
+test('fragment floor contact uses oriented geometry bounds', () => {
+  assert.match(source, /getOBB\(piece\)/);
+  assert.match(source, /projectedRadius\(floorBounds, new THREE\.Vector3\(0, 1, 0\)\)/);
+  assert.doesNotMatch(source, /piece\.geometry\.boundingSphere/);
   assert.doesNotMatch(source, /if \(piece\.position\.y < -1\.22\)/);
 });
 
@@ -37,11 +38,13 @@ test('jelly fragments receive a bounded squash-and-rebound pulse', () => {
 });
 
 
-test('fragment contacts resolve sphere overlap and apply a damped collision impulse', () => {
+test('fragment contacts use oriented-box SAT and preserve settled fragments', () => {
   assert.match(source, /const fragments = cuttable\.children\.filter\(piece => piece\.userData\.cuttable\)/);
-  assert.match(source, /const penetration = minDistance - distance/);
-  assert.match(source, /a\.piece\.position\.addScaledVector\(normal, -penetration \* \.5\)/);
-  assert.match(source, /const relativeNormalSpeed = vb\.clone\(\)\.sub\(va\)\.dot\(normal\)/);
+  assert.match(source, /intersectOBB\(a\.box, b\.box\)/);
+  assert.match(source, /const invMassA = va \?/);
+  assert.match(source, /const invMassB = vb \?/);
+  assert.match(source, /if \(invMassSum <= 0\) continue/);
+  assert.match(source, /const relativeNormalSpeed = velocityB\.clone\(\)\.sub\(velocityA\)\.dot\(contact\.normal\)/);
   assert.match(source, /\(1 \+ \.22\) \* relativeNormalSpeed/);
 });
 
