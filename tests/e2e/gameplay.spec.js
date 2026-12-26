@@ -301,3 +301,81 @@ test('100 real cut-reset cycles keep GPU resources bounded and the scene respons
   expect(pageErrors).toEqual([]);
   expect(checkpoints).toHaveLength(10);
 });
+
+test('10-minute sustained WebGL session stays responsive with bounded GPU resources', async ({ page }) => {
+  // Exercise the real render loop and real cut/reset input throughout a ten-minute session.
+  // One interaction is performed every ten seconds; resource and lifecycle checks run each minute.
+  test.setTimeout(720_000);
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?test=1');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => page.evaluate(() => typeof window.__gameDiagnostics)).toBe('function');
+  await page.waitForTimeout(300);
+
+  const baseline = await page.evaluate(() => window.__gameDiagnostics());
+  const startedAt = Date.now();
+  const durationMs = 10 * 60 * 1000;
+  const intervalMs = 10 * 1000;
+  const checkpoints = [];
+  let cycles = 0;
+
+  while (Date.now() - startedAt < durationMs) {
+    const cycleStartedAt = Date.now();
+    const rect = await canvas.boundingBox();
+    expect(rect, `canvas missing at sustained cycle ${cycles + 1}`).not.toBeNull();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(x - 76, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 76, y, { steps: 12 });
+    await page.mouse.up();
+    const failure = await canvas.getAttribute('data-slice-failure');
+    await expect(page.locator('#progressText'), `sustained cycle ${cycles + 1}; slice failure: ${failure || 'none'}`)
+      .toHaveText('1 / 3', { timeout: 5000 });
+    await page.locator('#resetBtn').click();
+    await expect(page.locator('#progressText')).toHaveText('0 / 3');
+    cycles++;
+
+    const elapsed = Date.now() - startedAt;
+    if (elapsed >= checkpoints.length * 60_000 + 60_000) {
+      const state = await page.evaluate(() => ({
+        ...window.__gameDiagnostics(),
+        canvasVisible: !!document.querySelector('#canvasHost canvas') &&
+          document.querySelector('#canvasHost canvas').getBoundingClientRect().width > 0,
+        pageVisible: document.visibilityState === 'visible'
+      }));
+      checkpoints.push({
+        minute: checkpoints.length + 1,
+        cycles,
+        geometries: state.geometries,
+        textures: state.textures,
+        fragments: state.fragments.length
+      });
+      expect(state.geometries, `geometry leak at minute ${checkpoints.length}`).toBeLessThanOrEqual(baseline.geometries + 1);
+      expect(state.textures, `texture leak at minute ${checkpoints.length}`).toBeLessThanOrEqual(baseline.textures);
+      expect(state.fragments, `fragment leak at minute ${checkpoints.length}`).toHaveLength(1);
+      expect(state.animationFramePending, `render loop stopped at minute ${checkpoints.length}`).toBeTruthy();
+      expect(state.disposed).toBeFalsy();
+      expect(state.canvasVisible).toBeTruthy();
+      expect(state.pageVisible).toBeTruthy();
+      expect(pageErrors).toEqual([]);
+    }
+
+    const waitMs = Math.max(0, intervalMs - (Date.now() - cycleStartedAt));
+    if (waitMs) await page.waitForTimeout(waitMs);
+  }
+
+  const final = await page.evaluate(() => window.__gameDiagnostics());
+  expect(cycles).toBeGreaterThanOrEqual(55);
+  expect(checkpoints).toHaveLength(10);
+  expect(final.geometries).toBeLessThanOrEqual(baseline.geometries + 1);
+  expect(final.textures).toBeLessThanOrEqual(baseline.textures);
+  expect(final.fragments).toHaveLength(1);
+  expect(final.animationFramePending).toBeTruthy();
+  expect(final.disposed).toBeFalsy();
+  expect(pageErrors).toEqual([]);
+});
+
