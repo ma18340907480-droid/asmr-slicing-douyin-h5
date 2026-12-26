@@ -406,6 +406,7 @@ test('10-minute sustained WebGL session stays responsive with bounded GPU resour
 
 
 
+// Event-level lifecycle coverage: CDP injects concurrent touch contacts; AudioContext probes observe real suspend/resume calls.
 test('second simultaneous touch cannot steal or finish the active cutting pointer', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
