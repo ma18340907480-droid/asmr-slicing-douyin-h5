@@ -41,11 +41,11 @@ npm test
 
 ## Current limitations
 
-- The cap builder sorts the intersection contour as one convex loop. It is intended for convex/simple closed meshes; concave meshes, holes and disconnected cut contours need a robust polygon triangulator.
+- The v0.5 splitter welds cut-boundary coordinates, requires one closed degree-2 contour, triangulates the cap with Three.js ShapeUtils ear clipping, removes degenerate/duplicate triangles, and keeps cap normals separate from surface shading. Unsupported, branching, open or multi-loop contours are rejected rather than emitted as broken fragments. This is not a general Boolean kernel: coplanar/near-tangent cuts and complex multi-contour solids still require dedicated validation.
 - The physics is a lightweight custom settling model, not a full rigid-body solver. Floor contact and fragment-to-fragment contact both use bounding spheres; this can create false contacts for irregular fragments. Collision resolution is approximate and does not provide precise mesh contact, friction or stable stacking.
 - Jelly response is a short squash-and-rebound scale deformation, not a volumetric soft-body simulation.
 - Sound is synthesized with Web Audio as a prototype, not recorded studio ASMR.
-- The automated regression suite includes source-level checks; it is not a substitute for geometric invariant tests or browser/device interaction tests.
+- The automated suite now includes real splitter tests for closed edge incidence, degenerate triangles, volume conservation and recursive cuts, alongside source-level checks. It still does not replace broad material/plane fuzzing or browser/device interaction tests.
 - Douyin mini-site packaging, platform preview, device testing and publication are not yet completed.
 
 ## Verification status
