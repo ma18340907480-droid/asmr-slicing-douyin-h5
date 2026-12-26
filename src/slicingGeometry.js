@@ -5,7 +5,7 @@ function build(values,surfaceVertexCount){
  const vertices=[],ids=new Map(),faces=[],seen=new Set();let surfaceIndexCount=0;
  for(let i=0;i<values.length;i+=9){
   const tri=[];
-  for(let j=0;j<9;j+=3){const p=new THREE.Vector3(...values.slice(i+j,i+j+3)),k=(i<surfaceVertexCount*3?'s:':'c:')+key(p);if(!ids.has(k)){ids.set(k,vertices.length/3);vertices.push(...p.toArray());}tri.push(ids.get(k));}
+  for(let j=0;j<9;j+=3){const p=new THREE.Vector3(...values.slice(i+j,i+j+3)),k=key(p);if(!ids.has(k)){ids.set(k,vertices.length/3);vertices.push(...p.toArray());}tri.push(ids.get(k));}
   if(new Set(tri).size!==3)continue;
   const a=new THREE.Vector3(...vertices.slice(tri[0]*3,tri[0]*3+3)),b=new THREE.Vector3(...vertices.slice(tri[1]*3,tri[1]*3+3)),c=new THREE.Vector3(...vertices.slice(tri[2]*3,tri[2]*3+3));
   if(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).lengthSq()<EPS*EPS)continue;
