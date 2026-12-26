@@ -25,7 +25,7 @@ function build(values,surfaceVertexCount){
   // passes extremely close to an existing vertex. Their altitude is below
   // the weld tolerance, so they create false third incidences on shared edges.
   // Reject faces whose altitude is below WELD, using a scale-aware area test.
-  if(new THREE.Vector3().crossVectors(ab,ac).lengthSq()<WELD*WELD*maxEdgeSq)continue;
+  if(new THREE.Vector3().crossVectors(ab,ac).lengthSq()<16*WELD*WELD*maxEdgeSq)continue;
   const rawKey=[...tri].sort((a,b)=>a-b).join(':');
   if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);
   rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});

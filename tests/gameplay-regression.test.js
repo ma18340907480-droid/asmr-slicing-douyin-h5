@@ -137,7 +137,8 @@ test('geometry stress: box, cylinder and cone remain watertight through recursiv
    assertClosed(first?.negative,shape+' case '+i+' negative');
    const originalVolume=volume(g),splitVolume=volume(first.positive)+volume(first.negative);
    assert.ok(Math.abs(splitVolume-originalVolume)/originalVolume<.025,shape+' case '+i+' volume drift');
-   const second=sliceGeometry(first.positive,new THREE.Plane(new THREE.Vector3(.29,.71,.41).normalize(),-.035));
+   const recursiveDiagnostic={}; const second=sliceGeometry(first.positive,new THREE.Plane(new THREE.Vector3(.29,.71,.41).normalize(),-.035),recursiveDiagnostic);
+   assert.ok(second,shape+' case '+i+' recursive cut rejected: '+(recursiveDiagnostic.reason||'unknown'));
    assertClosed(second?.positive,shape+' case '+i+' recursive positive');
    assertClosed(second?.negative,shape+' case '+i+' recursive negative');
    const recursiveVolume=volume(second.positive)+volume(second.negative);
