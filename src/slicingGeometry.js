@@ -20,12 +20,12 @@ function build(values,surfaceVertexCount){
   const tri=[0,1,2].map(k=>vertexId(new THREE.Vector3(values[i+k*3],values[i+k*3+1],values[i+k*3+2])));
   if(new Set(tri).size!==3)continue;
   const a=new THREE.Vector3(...vertices.slice(tri[0]*3,tri[0]*3+3)),b=new THREE.Vector3(...vertices.slice(tri[1]*3,tri[1]*3+3)),c=new THREE.Vector3(...vertices.slice(tri[2]*3,tri[2]*3+3));
-  const ab=b.clone().sub(a),ac=c.clone().sub(a),bc=c.clone().sub(b),maxEdgeSq=Math.max(ab.lengthSq(),ac.lengthSq(),bc.lengthSq());
-  // Clipping can create numerically non-zero sliver triangles when a plane
-  // passes extremely close to an existing vertex. Their altitude is below
-  // the weld tolerance, so they create false third incidences on shared edges.
-  // Reject faces whose altitude is below WELD, using a scale-aware area test.
-  if(new THREE.Vector3().crossVectors(ab,ac).lengthSq()<16*WELD*WELD*maxEdgeSq)continue;
+  const ab=b.clone().sub(a),ac=c.clone().sub(a);
+  // Preserve every non-degenerate clipped surface face. Removing small but
+  // valid triangles here opens holes in the shell; the resulting false rim
+  // edges are then incorrectly consumed by cap triangulation. Only reject
+  // faces that are numerically zero-area at Float32 precision.
+  if(new THREE.Vector3().crossVectors(ab,ac).lengthSq()<1e-24)continue;
   const rawKey=[...tri].sort((a,b)=>a-b).join(':');
   if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);
   rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
