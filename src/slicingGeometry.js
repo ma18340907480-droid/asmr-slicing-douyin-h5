@@ -65,29 +65,30 @@ export function sliceGeometry(input,plane,diagnostics=null){
  const start=adj.keys().next().value,loop=[start];let prev=null,cur=start;for(let i=0;i<=adj.size;i++){const next=[...adj.get(cur)].find(x=>x!==prev);if(!next||next===start)break;if(loop.includes(next)){if(src!==input)src.dispose();return fail('cap boundary revisits a vertex before closing');}loop.push(next);prev=cur;cur=next;}if(loop.length!==adj.size||!adj.get(cur).has(start)){if(src!==input)src.dispose();return fail('cap boundary is not one closed loop');}
  const n=plane.normal.clone().normalize(),ref=Math.abs(n.y)<.9?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0),u=new THREE.Vector3().crossVectors(ref,n).normalize(),vaxis=new THREE.Vector3().crossVectors(n,u).normalize(),p3=loop.map(k=>points.get(k)),center=p3.reduce((a,b)=>a.add(b),new THREE.Vector3()).multiplyScalar(1/p3.length),contour=p3.map(x=>new THREE.Vector2(x.clone().sub(center).dot(u),x.clone().sub(center).dot(vaxis)));
  let area=0;for(let i=0;i<contour.length;i++){const a=contour[i],b=contour[(i+1)%contour.length];area+=a.x*b.y-b.x*a.y;}if(Math.abs(area)<EPS){if(src!==input)src.dispose();return fail('cap contour area below tolerance');}if(area<0){contour.reverse();p3.reverse();}
- // The clipped surface already defines the exact cap boundary. Do not
- // re-triangulate it with Earcut and then guess which collinear points were
- // omitted: that creates T-junctions and overlapping cap edges. This simple
- // center fan is valid for convex contours. Reject concave contours safely
- // until a constrained triangulator is introduced.
- let turn=0;
- for(let i=0;i<contour.length;i++){
-  const a=contour[i],b=contour[(i+1)%contour.length],c=contour[(i+2)%contour.length];
-  const cross=(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);
-  if(Math.abs(cross)<=EPS)continue;
-  const sign=Math.sign(cross);
-  if(turn&&sign!==turn){if(src!==input)src.dispose();return fail('cap contour is concave or inconsistently ordered');}
-  turn=sign;
+ // Triangulate the complete contour, including concave polygons. The
+ // triangulator returns indices into the original contour, so cap vertices
+ // are reused exactly rather than reconstructed from a second polygon.
+ const triangles=THREE.ShapeUtils.triangulateShape(contour,[]);
+ if(!triangles.length){if(src!==input)src.dispose();return fail('constrained cap triangulation produced no faces');}
+ // Require every original rim edge to be present in the triangulation. If a
+ // triangulator ever drops a collinear boundary point, reject rather than
+ // silently creating a T-junction between shell and cap.
+ const capEdges=new Set();
+ for(const tri of triangles)for(let e=0;e<3;e++){
+  const a=tri[e],b=tri[(e+1)%3],edge=a<b?`${a}:${b}`:`${b}:${a}`;
+  capEdges.add(edge);
  }
- if(!turn){if(src!==input)src.dispose();return fail('cap contour is collinear');}
- const capCenter=p3.reduce((sum,x)=>sum.add(x),new THREE.Vector3()).multiplyScalar(1/p3.length);
+ for(let i=0;i<contour.length;i++){
+  const j=(i+1)%contour.length,edge=i<j?`${i}:${j}`:`${j}:${i}`;
+  if(!capEdges.has(edge)){if(src!==input)src.dispose();return fail('cap triangulation omitted a boundary edge');}
+ }
  const cap=[];
- for(let i=0;i<p3.length;i++){
-  const a= p3[i],b=p3[(i+1)%p3.length];
-  if(a.distanceToSquared(b)<=EPS*EPS)continue;
-  const triArea=new THREE.Vector3().crossVectors(a.clone().sub(capCenter),b.clone().sub(capCenter)).length();
-  if(triArea<=EPS)continue;
-  cap.push(...capCenter.toArray(),...a.toArray(),...b.toArray());
+ for(const tri of triangles){
+  const a=p3[tri[0]],b=p3[tri[1]],c=p3[tri[2]];
+  const signed=(contour[tri[1]].x-contour[tri[0]].x)*(contour[tri[2]].y-contour[tri[0]].y)-(contour[tri[1]].y-contour[tri[0]].y)*(contour[tri[2]].x-contour[tri[0]].x);
+  if(Math.abs(signed)<=EPS)continue;
+  if(signed>0)cap.push(...a.toArray(),...b.toArray(),...c.toArray());
+  else cap.push(...a.toArray(),...c.toArray(),...b.toArray());
  }
  if(cap.length<9){if(src!==input)src.dispose();return fail('cap triangulation produced no valid faces');}
  const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a,surface.length/3);};
