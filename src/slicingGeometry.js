@@ -30,20 +30,24 @@ function build(values,surfaceVertexCount,capBoundaryValues=[]){
   if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);
   const material=i<surfaceVertexCount*3?0:1;for(const id of tri)materialVertexIds[material].add(id);rawFaces.push({tri,material});
  }
- const faces=[[],[]],seen=new Set(),edgeTol=1e-8,tol2=edgeTol*edgeTol;
+ const faces=[[],[]],seen=new Set(),edgeTol=EPS*4,tol2=edgeTol*edgeTol,rawEdgeCounts=[new Map(),new Map()];
+ for(const {tri,material} of rawFaces)for(let e=0;e<3;e++){const a=tri[e],b=tri[(e+1)%3],key=a<b?`${a}:${b}`:`${b}:${a}`;rawEdgeCounts[material].set(key,(rawEdgeCounts[material].get(key)||0)+1);}
  // Keep every rim vertex available to cap-edge conformity, even when its
  // only Earcut triangle was a numerically collinear ear filtered below.
  for(let i=0;i<capBoundaryValues.length;i+=3){const id=vertexId(new THREE.Vector3(capBoundaryValues[i],capBoundaryValues[i+1],capBoundaryValues[i+2]));materialVertexIds[1].add(id);}
- // Conform triangle edges only to vertices that are numerically on the segment.
- // WELD is reserved for vertex identity; the much tighter edge tolerance avoids
- // snapping near-collinear but genuinely off-edge contour points onto diagonals,
+ // Conform only raw boundary edges to numerically incident vertices.
+ // WELD is reserved for vertex identity; internal edges are already shared and
+ // must not be split by nearby contour points.
  // creating overlapping cap faces and non-manifold edge incidence.
  for(const {tri,material} of rawFaces){
   const boundary=[];let subdivided=false,candidateIds=materialVertexIds[material];
   for(let e=0;e<3;e++){
    const ia=tri[e],ib=tri[(e+1)%3],a=new THREE.Vector3(...vertices.slice(ia*3,ia*3+3)),b=new THREE.Vector3(...vertices.slice(ib*3,ib*3+3)),ab=b.clone().sub(a),len2=ab.lengthSq();
-   const on=[];
-   for(const id of candidateIds){
+   const on=[],edgeKey=ia<ib?`${ia}:${ib}`:`${ib}:${ia}`;
+   // Only subdivide an edge that is a raw boundary in this material group.
+   // Internal cap diagonals can pass very close to a legitimate narrow ear;
+   // splitting those would duplicate the ear's shared edge.
+   if(rawEdgeCounts[material].get(edgeKey)===1)for(const id of candidateIds){
     if(id===ia||id===ib)continue;
     const q=new THREE.Vector3(...vertices.slice(id*3,id*3+3)),t=q.clone().sub(a).dot(ab)/len2;
     if(t<=edgeTol/Math.sqrt(len2)||t>=1-edgeTol/Math.sqrt(len2))continue;
