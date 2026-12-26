@@ -153,6 +153,7 @@ test('page exit stops the render loop, releases WebGL, and closes active audio',
 
 
 test('repeated cut-reset cycles remain stable without runtime errors', async ({ page }) => {
+  test.setTimeout(90_000); // 10 real WebGL cycles exceed the 30s default under SwiftShader
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.setViewportSize({ width: 390, height: 844 });

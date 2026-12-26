@@ -201,3 +201,15 @@ test('swipe audio follows pointer movement and fades out on release or cancellat
   assert.match(source, /stopSwipeAudio\(\)/);
   assert.match(source, /activeSwipe\.gain\.gain\.setTargetAtTime\(\.0001/);
 });
+
+test('extra fingers cannot hijack an in-progress swipe', () => {
+  assert.match(source, /if \(dragging\) return; \/\/ ignore extra fingers/);
+  assert.match(source, /e\.pointerId !== activePointerId/);
+});
+
+test('backgrounding cancels the swipe and suspends audio, foreground resumes it', () => {
+  assert.match(source, /visibilitychange/);
+  assert.match(source, /document\.hidden\) \{ cancelActiveSwipe\(\);/);
+  assert.match(source, /audioCtx\.suspend\(\)/);
+  assert.match(source, /audioCtx\.resume\(\)/);
+});

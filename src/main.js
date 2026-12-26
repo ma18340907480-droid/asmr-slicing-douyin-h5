@@ -44,7 +44,7 @@ const palette = [
 ];
 let level = 0, coins = 120, pieces = 1, soundOn = true, audioCtx = null, active = null, dragging = false, swipeStart = null, lastCutAt = 0, complete = false;
 let idleTime = 0, combo = 0, score = 0, lastSuccessfulCutAt = 0, swipeAudio = null, swipeAudioLastPoint = null, swipeAudioLastAt = 0;
-let disposed = false, animationFrameId = 0;
+let disposed = false, animationFrameId = 0, activePointerId = null;
 
 function materialFor(color, roughness, cap = false) {
   return new THREE.MeshPhysicalMaterial({ color, roughness: cap ? Math.min(.95, roughness + .08) : roughness, metalness: 0.02, clearcoat: cap ? 0.03 : .22, clearcoatRoughness: .32, side: THREE.DoubleSide });
@@ -179,6 +179,7 @@ function pointerToObjectPlane(event, mesh) {
   return raycaster.ray.intersectPlane(plane, hit) ? hit : null;
 }
 renderer.domElement.addEventListener('pointerdown', e => {
+  if (dragging) return; // ignore extra fingers while a swipe is in progress
   if (complete || !ui.modal.classList.contains('hidden')) return;
   const rect = renderer.domElement.getBoundingClientRect();
   pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -189,13 +190,13 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (!hit) return;
   active = hit.object;
   const p = pointerToObjectPlane(e, active); if (!p) return;
-  dragging = true; swipeStart = p; swipeAudioLastPoint = p.clone(); swipeAudioLastAt = performance.now();
+  dragging = true; activePointerId = e.pointerId; swipeStart = p; swipeAudioLastPoint = p.clone(); swipeAudioLastAt = performance.now();
   startSwipeAudio(currentConfig().shape);
   renderer.domElement.setPointerCapture?.(e.pointerId);
   ui.hint.style.opacity = '0';
 });
 renderer.domElement.addEventListener('pointermove', e => {
-  if (!dragging || !active) return;
+  if (!dragging || !active || e.pointerId !== activePointerId) return;
   const p = pointerToObjectPlane(e, active);
   if (!p || !swipeAudioLastPoint) return;
   const distance = p.distanceTo(swipeAudioLastPoint);
@@ -204,15 +205,15 @@ renderer.domElement.addEventListener('pointermove', e => {
   swipeAudioLastAt = now; swipeAudioLastPoint.copy(p);
 });
 renderer.domElement.addEventListener('pointerup', e => {
-  if (!dragging) return;
-  dragging = false;
+  if (!dragging || e.pointerId !== activePointerId) return;
+  dragging = false; activePointerId = null;
   const selected = active;
   const p = selected ? pointerToObjectPlane(e, selected) : null;
   stopSwipeAudio();
   if (p && swipeStart && selected) performCut(swipeStart, p, selected);
   swipeStart = null; swipeAudioLastPoint = null;
 });
-renderer.domElement.addEventListener('pointercancel', cancelActiveSwipe);
+renderer.domElement.addEventListener('pointercancel', e => { if (e.pointerId === activePointerId) cancelActiveSwipe(); });
 
 function ensureAudio() { if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); } if (audioCtx?.state === 'suspended') audioCtx.resume(); }
 function noiseBuffer(duration) { const length = Math.floor(audioCtx.sampleRate * duration); const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate); const data = buffer.getChannelData(0); for (let i=0;i<length;i++) data[i] = (Math.random()*2-1) * (1-i/length); return buffer; }
@@ -250,7 +251,7 @@ function updateSwipeAudio(distance, elapsed, shape) {
   swipeAudio.filter.frequency.setTargetAtTime(baseFrequency * (1 + speed * .38), now, .035);
 }
 function cancelActiveSwipe() {
-  dragging = false;
+  dragging = false; activePointerId = null;
   swipeStart = null;
   swipeAudioLastPoint = null;
   swipeAudioLastAt = 0;
@@ -408,4 +409,8 @@ if (new URLSearchParams(window.location.search).has('test')) {
   });
 }
 
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cancelActiveSwipe(); if (audioCtx?.state === 'running') audioCtx.suspend(); }
+  else if (soundOn && audioCtx?.state === 'suspended') audioCtx.resume();
+});
 window.addEventListener('pagehide', disposeRuntime, { once: true });
