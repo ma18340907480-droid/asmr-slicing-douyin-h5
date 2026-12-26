@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    window.__audioProbe = { starts: 0, stops: 0, closes: 0 };
+    window.__audioProbe = { starts: 0, stops: 0, closes: 0, suspends: 0, resumes: 0 };
     window.__rafProbe = { pending: new Set() };
     const nativeRaf = window.requestAnimationFrame.bind(window);
     const nativeCancelRaf = window.cancelAnimationFrame.bind(window);
@@ -20,6 +20,16 @@ test.beforeEach(async ({ page }) => {
     if (!Ctx) return;
     const original = Ctx.prototype.createBufferSource;
     const originalClose = Ctx.prototype.close;
+    const originalSuspend = Ctx.prototype.suspend;
+    const originalResume = Ctx.prototype.resume;
+    Ctx.prototype.suspend = function (...args) {
+      window.__audioProbe.suspends++;
+      return originalSuspend.apply(this, args);
+    };
+    Ctx.prototype.resume = function (...args) {
+      window.__audioProbe.resumes++;
+      return originalResume.apply(this, args);
+    };
     Ctx.prototype.close = function (...args) {
       window.__audioProbe.closes++;
       return originalClose.apply(this, args);
@@ -394,3 +404,93 @@ test('10-minute sustained WebGL session stays responsive with bounded GPU resour
   expect(pageErrors).toEqual([]);
 });
 
+
+
+test('second simultaneous touch cannot steal or finish the active cutting pointer', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  const rect = await canvas.boundingBox();
+  expect(rect).not.toBeNull();
+  const startX = rect.x + rect.width / 2 - 76;
+  const endX = rect.x + rect.width / 2 + 76;
+  const y = rect.y + rect.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ id: 11, x: startX, y }]
+  });
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.starts)).toBeGreaterThan(0);
+
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [
+      { id: 11, x: startX, y },
+      { id: 22, x: startX, y: y + 8 }
+    ]
+  });
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [
+      { id: 11, x: startX, y },
+      { id: 22, x: endX, y: y + 8 }
+    ]
+  });
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [{ id: 11, x: startX, y }]
+  });
+
+  await expect(page.locator('#progressText')).toHaveText('0 / 3');
+  const stopsAfterIgnoredTouch = await page.evaluate(() => window.__audioProbe.stops);
+  expect(stopsAfterIgnoredTouch).toBe(0);
+
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ id: 11, x: endX, y }]
+  });
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: []
+  });
+  await expect(page.locator('#progressText')).toHaveText('1 / 3', { timeout: 5000 });
+  await cdp.detach();
+});
+
+test('backgrounding suspends audio and cancels an active swipe; foreground resumes audio', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  const rect = await canvas.boundingBox();
+  expect(rect).not.toBeNull();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.starts)).toBeGreaterThan(0);
+  const before = await page.evaluate(() => ({
+    suspends: window.__audioProbe.suspends,
+    resumes: window.__audioProbe.resumes
+  }));
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.suspends)).toBeGreaterThan(before.suspends);
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.stops)).toBeGreaterThan(0);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.resumes)).toBeGreaterThan(before.resumes);
+  await page.mouse.up();
+  await expect(page.locator('#progressText')).toHaveText('0 / 3');
+});
