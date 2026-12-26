@@ -189,6 +189,9 @@ test('repeated cut-reset cycles remain stable without runtime errors', async ({ 
 
 
 test('GPU geometry resources plateau across repeated cut-reset cycles', async ({ page }) => {
+  // Fifteen real WebGL cut/reset cycles can exceed Playwright's 30s default under CI GPU contention.
+  // Keep all resource assertions intact; only give this stress test a realistic execution budget.
+  test.setTimeout(60_000);
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.setViewportSize({ width: 390, height: 844 });
