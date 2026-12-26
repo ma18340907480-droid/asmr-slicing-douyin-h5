@@ -1,18 +1,18 @@
 import * as THREE from 'three';
 const EPS=1e-7, WELD=1e-5;
 const key=p=>[p.x,p.y,p.z].map(v=>Math.round(v/WELD)).join(',');
-function build(values){
- const vertices=[],ids=new Map(),faces=[],seen=new Set();
+function build(values,surfaceVertexCount){
+ const vertices=[],ids=new Map(),faces=[],seen=new Set();let surfaceIndexCount=0;
  for(let i=0;i<values.length;i+=9){
   const tri=[];
   for(let j=0;j<9;j+=3){const p=new THREE.Vector3(...values.slice(i+j,i+j+3)),k=key(p);if(!ids.has(k)){ids.set(k,vertices.length/3);vertices.push(...p.toArray());}tri.push(ids.get(k));}
   if(new Set(tri).size!==3)continue;
   const a=new THREE.Vector3(...vertices.slice(tri[0]*3,tri[0]*3+3)),b=new THREE.Vector3(...vertices.slice(tri[1]*3,tri[1]*3+3)),c=new THREE.Vector3(...vertices.slice(tri[2]*3,tri[2]*3+3));
   if(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).lengthSq()<EPS*EPS)continue;
-  const f=[...tri].sort((x,y)=>x-y).join(':');if(seen.has(f))continue;seen.add(f);faces.push(...tri);
+  const f=[...tri].sort((x,y)=>x-y).join(':');if(seen.has(f))continue;seen.add(f);faces.push(...tri);if(i<surfaceVertexCount*3)surfaceIndexCount+=3;
  }
  const used=[...new Set(faces)],remap=new Map(used.map((v,i)=>[v,i])),pos=[];for(const id of used)pos.push(...vertices.slice(id*3,id*3+3));
- const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(faces.map(i=>remap.get(i)));g.computeVertexNormals();g.computeBoundingSphere();return g;
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(faces.map(i=>remap.get(i)));g.clearGroups();if(surfaceIndexCount)g.addGroup(0,surfaceIndexCount,0);if(faces.length>surfaceIndexCount)g.addGroup(surfaceIndexCount,faces.length-surfaceIndexCount,1);g.computeVertexNormals();g.computeBoundingSphere();return g;
 }
 export function sliceGeometry(input,plane){
  const src=input.index?input.toNonIndexed():input,p=src.attributes.position,pos=[],neg=[],points=new Map(),segments=[];
@@ -25,6 +25,6 @@ export function sliceGeometry(input,plane){
  const n=plane.normal.clone().normalize(),ref=Math.abs(n.y)<.9?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0),u=new THREE.Vector3().crossVectors(ref,n).normalize(),vaxis=new THREE.Vector3().crossVectors(n,u).normalize(),p3=loop.map(k=>points.get(k)),center=p3.reduce((a,b)=>a.add(b),new THREE.Vector3()).multiplyScalar(1/p3.length),contour=p3.map(x=>new THREE.Vector2(x.clone().sub(center).dot(u),x.clone().sub(center).dot(vaxis)));
  let area=0;for(let i=0;i<contour.length;i++){const a=contour[i],b=contour[(i+1)%contour.length];area+=a.x*b.y-b.x*a.y;}if(Math.abs(area)<EPS){if(src!==input)src.dispose();return null;}if(area<0){contour.reverse();p3.reverse();}
  const faces=THREE.ShapeUtils.triangulateShape(contour,[]);if(faces.length!==contour.length-2){if(src!==input)src.dispose();return null;}const cap=[];for(const f of faces)cap.push(...p3[f[0]].toArray(),...p3[f[1]].toArray(),...p3[f[2]].toArray());
- const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a);};
+ const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a,surface.length/3);};
  const out={positive:make(pos,true),negative:make(neg,false),center,normal:n};if(src!==input)src.dispose();return out;
 }
