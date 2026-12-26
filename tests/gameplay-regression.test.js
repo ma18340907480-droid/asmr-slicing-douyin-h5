@@ -144,3 +144,44 @@ test('geometry stress: box, cylinder and cone remain watertight through recursiv
  }
  assert.equal(cuts,36,'expected 36 successful shape/plane cuts');
 });
+
+
+import { getOBB, intersectOBB, projectedRadius } from '../src/fragmentPhysics.js';
+
+test('fragment OBB collision separates thin pieces that bounding spheres falsely overlap', () => {
+  const geometry = new THREE.BoxGeometry(2, .12, .12);
+  const a = new THREE.Mesh(geometry);
+  const b = new THREE.Mesh(geometry);
+  a.position.set(0, 0, 0);
+  b.position.set(0, .35, 0);
+  a.updateMatrixWorld(true); b.updateMatrixWorld(true);
+  assert.equal(intersectOBB(getOBB(a), getOBB(b)), null,
+    'parallel thin fragments with a clear gap must not collide');
+  geometry.dispose();
+});
+
+test('fragment OBB collision detects rotated overlap and returns a separating normal', () => {
+  const geometry = new THREE.BoxGeometry(1.2, .14, .14);
+  const a = new THREE.Mesh(geometry);
+  const b = new THREE.Mesh(geometry);
+  a.rotation.z = Math.PI / 4;
+  b.rotation.z = -Math.PI / 4;
+  b.position.set(.05, .05, 0);
+  a.updateMatrixWorld(true); b.updateMatrixWorld(true);
+  const contact = intersectOBB(getOBB(a), getOBB(b));
+  assert.ok(contact, 'crossed thin fragments should overlap');
+  assert.ok(contact.depth > 0);
+  assert.ok(Math.abs(contact.normal.length() - 1) < 1e-8);
+  geometry.dispose();
+});
+
+test('oriented fragment floor support uses projected half extents', () => {
+  const geometry = new THREE.BoxGeometry(2, .2, .2);
+  const piece = new THREE.Mesh(geometry);
+  piece.rotation.z = Math.PI / 2;
+  piece.updateMatrixWorld(true);
+  const box = getOBB(piece);
+  const radiusY = projectedRadius(box, new THREE.Vector3(0, 1, 0));
+  assert.ok(Math.abs(radiusY - 1) < 1e-6, 'rotated long axis must determine floor support');
+  geometry.dispose();
+});

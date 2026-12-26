@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sliceGeometry } from './slicingGeometry.js';
+import { getOBB, intersectOBB, projectedRadius } from './fragmentPhysics.js';
 
 const host = document.querySelector('#canvasHost');
 const stage = document.querySelector('#stage');
@@ -243,11 +244,9 @@ function animate() {
       piece.rotation.y += angular.y * dt;
       piece.rotation.z += angular.z * dt;
       piece.updateMatrixWorld(true);
-      const sphere = piece.geometry.boundingSphere || (piece.geometry.computeBoundingSphere(), piece.geometry.boundingSphere);
-      const worldCenter = sphere.center.clone().applyMatrix4(piece.matrixWorld);
-      const worldRadius = sphere.radius * Math.max(piece.scale.x, piece.scale.y, piece.scale.z);
       const floorY = -1.22;
-      const bottom = worldCenter.y - worldRadius;
+      const floorBounds = getOBB(piece);
+      const bottom = floorBounds.center.y - projectedRadius(floorBounds, new THREE.Vector3(0, 1, 0));
       if (bottom < floorY) {
         piece.position.y += floorY - bottom;
         if (Math.abs(velocity.y) > .055) velocity.y *= -.24;
@@ -266,42 +265,38 @@ function animate() {
       }
     }
   }
-  // Lightweight sphere contacts between fragments. This is a broad-phase approximation,
-  // intentionally bounded to the small number of pieces in a level.
+  // Oriented-box SAT contacts: unlike bounding spheres, these follow each fragment's
+  // actual rotated bounds, avoiding large false collisions between thin pieces.
   const fragments = cuttable.children.filter(piece => piece.userData.cuttable);
   const bounds = fragments.map(piece => {
     piece.updateMatrixWorld(true);
-    const sphere = piece.geometry.boundingSphere || (piece.geometry.computeBoundingSphere(), piece.geometry.boundingSphere);
-    return {
-      piece,
-      center: sphere.center.clone().applyMatrix4(piece.matrixWorld),
-      radius: sphere.radius * Math.max(piece.scale.x, piece.scale.y, piece.scale.z)
-    };
+    return { piece, box: getOBB(piece) };
   });
   for (let i = 0; i < bounds.length; i++) {
     for (let j = i + 1; j < bounds.length; j++) {
       const a = bounds[i], b = bounds[j];
-      const delta = b.center.clone().sub(a.center);
-      const distanceSq = delta.lengthSq();
-      const minDistance = a.radius + b.radius;
-      if (distanceSq >= minDistance * minDistance) continue;
-      const distance = Math.sqrt(Math.max(distanceSq, 1e-8));
-      const normal = distanceSq > 1e-8 ? delta.multiplyScalar(1 / distance) : new THREE.Vector3(1, 0, 0);
-      const penetration = minDistance - distance;
-      // Split positional correction to avoid fragments remaining interpenetrated.
-      a.piece.position.addScaledVector(normal, -penetration * .5);
-      b.piece.position.addScaledVector(normal, penetration * .5);
-      const va = a.piece.userData.velocity || (a.piece.userData.velocity = new THREE.Vector3());
-      const vb = b.piece.userData.velocity || (b.piece.userData.velocity = new THREE.Vector3());
-      const relativeNormalSpeed = vb.clone().sub(va).dot(normal);
+      const contact = intersectOBB(a.box, b.box);
+      if (!contact) continue;
+      const va = a.piece.userData.velocity;
+      const vb = b.piece.userData.velocity;
+      // Settled fragments are static until struck; never wake both bodies just because
+      // their conservative boxes overlap.
+      const invMassA = va ? 1 / Math.max(.08, a.box.half.x * a.box.half.y * a.box.half.z) : 0;
+      const invMassB = vb ? 1 / Math.max(.08, b.box.half.x * b.box.half.y * b.box.half.z) : 0;
+      const invMassSum = invMassA + invMassB;
+      if (invMassSum <= 0) continue;
+      const correction = Math.max(0, contact.depth - .001);
+      a.piece.position.addScaledVector(contact.normal, -correction * invMassA / invMassSum);
+      b.piece.position.addScaledVector(contact.normal, correction * invMassB / invMassSum);
+      const velocityA = va || new THREE.Vector3();
+      const velocityB = vb || new THREE.Vector3();
+      const relativeNormalSpeed = velocityB.clone().sub(velocityA).dot(contact.normal);
       if (relativeNormalSpeed < 0) {
-        const invMassA = 1 / Math.max(.08, a.radius * a.radius * a.radius);
-        const invMassB = 1 / Math.max(.08, b.radius * b.radius * b.radius);
-        const impulse = -(1 + .22) * relativeNormalSpeed / (invMassA + invMassB);
-        va.addScaledVector(normal, -impulse * invMassA);
-        vb.addScaledVector(normal, impulse * invMassB);
-        a.piece.userData.bounces = (a.piece.userData.bounces || 0) + 1;
-        b.piece.userData.bounces = (b.piece.userData.bounces || 0) + 1;
+        const impulse = -(1 + .22) * relativeNormalSpeed / invMassSum;
+        if (va) va.addScaledVector(contact.normal, -impulse * invMassA);
+        if (vb) vb.addScaledVector(contact.normal, impulse * invMassB);
+        if (va) a.piece.userData.bounces = (a.piece.userData.bounces || 0) + 1;
+        if (vb) b.piece.userData.bounces = (b.piece.userData.bounces || 0) + 1;
       }
     }
   }
