@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sliceGeometry } from './slicingGeometry.js';
 
 const host = document.querySelector('#canvasHost');
 const stage = document.querySelector('#stage');
@@ -82,71 +83,6 @@ function makeTarget() {
   ui.next.disabled = true; ui.next.querySelector('span').textContent = '完成本关';
   ui.hint.style.opacity = '1';
   ui.modal.classList.add('hidden');
-}
-
-// Convex closed-mesh plane splitter. Each triangle is clipped to both half-spaces;
-// the intersection contour is sorted and capped to create two watertight pieces.
-function sliceGeometry(sourceGeometry, plane, outerMaterial, capMaterial) {
-  const source = sourceGeometry.index ? sourceGeometry.toNonIndexed() : sourceGeometry;
-  const pos = source.attributes.position;
-  const positive = [], negative = [], intersections = [];
-  const eps = 1e-5;
-  const getV = i => new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i));
-  const intersect = (a, b, da, db) => {
-    const t = da / (da - db);
-    return a.clone().lerp(b, THREE.MathUtils.clamp(t, 0, 1));
-  };
-  const clipTri = (verts, distances, sign, output) => {
-    let poly = verts.map((v, i) => ({ v, d: distances[i] * sign }));
-    const result = [];
-    for (let i = 0; i < poly.length; i++) {
-      const cur = poly[i], prev = poly[(i + poly.length - 1) % poly.length];
-      const curIn = cur.d >= -eps, prevIn = prev.d >= -eps;
-      if (curIn !== prevIn) result.push(intersect(prev.v, cur.v, prev.d, cur.d));
-      if (curIn) result.push(cur.v.clone());
-    }
-    if (result.length >= 3) for (let i = 1; i < result.length - 1; i++) output.push(...result[0].toArray(), ...result[i].toArray(), ...result[i + 1].toArray());
-  };
-  for (let i = 0; i < pos.count; i += 3) {
-    const v = [getV(i), getV(i + 1), getV(i + 2)];
-    const d = v.map(p => plane.distanceToPoint(p));
-    clipTri(v, d, 1, positive); clipTri(v, d, -1, negative);
-    const hits = [];
-    for (let e = 0; e < 3; e++) {
-      const j = (e + 1) % 3;
-      if ((d[e] > eps && d[j] < -eps) || (d[e] < -eps && d[j] > eps)) hits.push(intersect(v[e], v[j], d[e], d[j]));
-      else if (Math.abs(d[e]) <= eps) hits.push(v[e].clone());
-    }
-    if (hits.length >= 2) intersections.push(hits[0], hits[1]);
-  }
-  const unique = [];
-  for (const p of intersections) if (!unique.some(q => q.distanceToSquared(p) < 1e-8)) unique.push(p);
-  if (unique.length < 3 || positive.length < 9 || negative.length < 9) return null;
-  const center = unique.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / unique.length);
-  const n = plane.normal.clone().normalize();
-  const ref = Math.abs(n.y) < .9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-  const u = new THREE.Vector3().crossVectors(ref, n).normalize();
-  const vAxis = new THREE.Vector3().crossVectors(n, u).normalize();
-  unique.sort((a, b) => Math.atan2(a.clone().sub(center).dot(vAxis), a.clone().sub(center).dot(u)) - Math.atan2(b.clone().sub(center).dot(vAxis), b.clone().sub(center).dot(u)));
-  const capPos = [];
-  for (let i = 1; i < unique.length - 1; i++) {
-    capPos.push(...center.toArray(), ...unique[i].toArray(), ...unique[i + 1].toArray());
-  }
-  const makeGeo = (surface, capReverse) => {
-    const arr = surface.slice(); const start = arr.length / 3;
-    for (let i = 1; i < unique.length - 1; i++) {
-      const a = unique[0], b = unique[i], c = unique[i + 1];
-      if (capReverse) arr.push(...a.toArray(), ...c.toArray(), ...b.toArray());
-      else arr.push(...a.toArray(), ...b.toArray(), ...c.toArray());
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-    const surfaceCount = surface.length / 3;
-    g.clearGroups(); if (surfaceCount) g.addGroup(0, surfaceCount, 0); if (arr.length / 3 > surfaceCount) g.addGroup(surfaceCount, arr.length / 3 - surfaceCount, 1);
-    g.computeVertexNormals(); g.computeBoundingSphere();
-    return g;
-  };
-  // Positive half has outward cap normal -n; negative half has +n.
-  return { positive: makeGeo(positive, true), negative: makeGeo(negative, false), center, normal: n };
 }
 
 function worldSwipePlane(start, end, mesh) {
