@@ -89,32 +89,31 @@ export function sliceGeometry(input,plane,diagnostics=null){
  // order extracted boundary edges from raw clipped triangles, then build()
  // could weld vertices, discard degenerate faces, or remove duplicate faces.
  // That made the cap follow edges which no longer existed in the final shell.
- const cleanedSurface=build(pos,pos.length/3),cleanValues=[];
- const cleanIndex=cleanedSurface.index.array,cleanPosition=cleanedSurface.attributes.position;
+ const cleanedSurface=build(pos,pos.length/3),cleanIndex=cleanedSurface.index.array,cleanPosition=cleanedSurface.attributes.position,cleanValues=[];
  for(let i=0;i<cleanIndex.length;i++){
   const id=cleanIndex[i];cleanValues.push(cleanPosition.getX(id),cleanPosition.getY(id),cleanPosition.getZ(id));
  }
- cleanedSurface.dispose();pos.length=0;pos.push(...cleanValues);
- // Derive the cap contour from the actual clipped surface boundary, not a
- // second, independently reconstructed set of triangle-plane intersections.
- // This guarantees cap edges reuse the same Float32 coordinates as the shell.
- segments.length=0;points.clear();
+ pos.length=0;pos.push(...cleanValues);
+ // Extract the cut rim using canonical welded vertex IDs, not rounded
+ // coordinate strings. Quantized coordinate keys can merge distinct points
+ // or split a shared point at cell boundaries, changing the contour graph.
  const boundary=new Map();
- for(let i=0;i<pos.length;i+=9){
-  const tri=[0,1,2].map(k=>new THREE.Vector3(pos[i+k*3],pos[i+k*3+1],pos[i+k*3+2]));
+ for(let i=0;i<cleanIndex.length;i+=3){
+  const tri=[cleanIndex[i],cleanIndex[i+1],cleanIndex[i+2]];
   for(let e=0;e<3;e++){
-   const a=tri[e],b=tri[(e+1)%3];
-   if(Math.abs(plane.distanceToPoint(a))>EPS*4||Math.abs(plane.distanceToPoint(b))>EPS*4||a.distanceToSquared(b)<=EPS*EPS)continue;
-   const ka=key(a),kb=key(b),edge=ka<kb?ka+'|'+kb:kb+'|'+ka;
+   const ia=tri[e],ib=tri[(e+1)%3];
+   const a=new THREE.Vector3(cleanPosition.getX(ia),cleanPosition.getY(ia),cleanPosition.getZ(ia));
+   const b=new THREE.Vector3(cleanPosition.getX(ib),cleanPosition.getY(ib),cleanPosition.getZ(ib));
+   if(Math.abs(plane.distanceToPoint(a))>EPS*4||Math.abs(plane.distanceToPoint(b))>EPS*4||ia===ib)continue;
+   const lo=Math.min(ia,ib),hi=Math.max(ia,ib),edge=lo+':'+hi;
    const item=boundary.get(edge);
    if(item)item.count++;
-   else boundary.set(edge,{ka,kb,count:1});
-   points.set(ka,a);points.set(kb,b);
+   else boundary.set(edge,{a:lo,b:hi,count:1});
+   points.set(ia,a);points.set(ib,b);
   }
  }
- // A cut-plane edge shared by two clipped surface triangles is internal,
- // so cancel even incidences. Only edges appearing once form the cap rim.
- for(const {ka,kb,count} of boundary.values())if(count===1)segments.push([ka,kb]);
+ for(const {a,b,count} of boundary.values())if(count===1)segments.push([a,b]);
+ cleanedSurface.dispose();
  if(pos.length<9||neg.length<9||segments.length<3){if(src!==input)src.dispose();return fail('empty half or fewer than three cap boundary edges');}
  const adj=new Map();for(const [a,b] of segments){if(!adj.has(a))adj.set(a,new Set());if(!adj.has(b))adj.set(b,new Set());adj.get(a).add(b);adj.get(b).add(a);}if([...adj.values()].some(x=>x.size!==2)){if(src!==input)src.dispose();return fail('cap boundary vertex degree is not two');}
  const start=adj.keys().next().value,loop=[start];let prev=null,cur=start;for(let i=0;i<=adj.size;i++){const next=[...adj.get(cur)].find(x=>x!==prev);if(!next||next===start)break;if(loop.includes(next)){if(src!==input)src.dispose();return fail('cap boundary revisits a vertex before closing');}loop.push(next);prev=cur;cur=next;}if(loop.length!==adj.size||!adj.get(cur).has(start)){if(src!==input)src.dispose();return fail('cap boundary is not one closed loop');}
