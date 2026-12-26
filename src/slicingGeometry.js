@@ -185,8 +185,11 @@ export function sliceGeometry(input,plane,diagnostics=null){
    // the contour-edge audit, leaving shell/cap T-junctions and non-manifold rims.
    // Reject only numerically zero-area ears; build() handles shared boundary
    // subdivision consistently for surface and cap materials.
-   // Filter only scale-relative collinear ears; keep narrow but valid faces.
-   if(Math.abs(signed)<=2e-5*maxEdgeSq)continue;
+   // Do not discard narrow, non-zero ears using a scale-relative threshold.
+   // Removing a valid ear after the contour-edge audit opens a shell/cap rim
+   // and can create non-manifold edges on recursive cuts. The shared build()
+   // pass removes only numerically zero-area triangles after Float32 welding.
+   if(signed===0)continue;
    if(signed>0)cap.push(...a.toArray(),...b.toArray(),...c.toArray());
    else cap.push(...a.toArray(),...c.toArray(),...b.toArray());
   }
