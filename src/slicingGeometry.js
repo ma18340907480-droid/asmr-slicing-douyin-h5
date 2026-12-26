@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 const EPS=1e-7, WELD=1e-5; // match Float32 clipping precision and the geometric validation tolerance
 const key=p=>[p.x,p.y,p.z].map(v=>Math.round(v/WELD)).join(',');
-function build(values,surfaceVertexCount){
+function build(values,surfaceVertexCount,capBoundaryValues=[]){
  const vertices=[],buckets=new Map(),rawFaces=[],rawSeen=new Set(),materialVertexIds=[new Set(),new Set()];
  const cell=(x,y,z)=>`${x},${y},${z}`;
  const vertexId=p=>{
@@ -31,6 +31,9 @@ function build(values,surfaceVertexCount){
   const material=i<surfaceVertexCount*3?0:1;for(const id of tri)materialVertexIds[material].add(id);rawFaces.push({tri,material});
  }
  const faces=[[],[]],seen=new Set(),edgeTol=EPS*4,tol2=edgeTol*edgeTol;
+ // Keep every rim vertex available to cap-edge conformity, even when its
+ // only Earcut triangle was a numerically collinear ear filtered below.
+ for(let i=0;i<capBoundaryValues.length;i+=3){const id=vertexId(new THREE.Vector3(capBoundaryValues[i],capBoundaryValues[i+1],capBoundaryValues[i+2]));materialVertexIds[1].add(id);}
  // Conform triangle edges only to vertices that are numerically on the segment.
  // WELD is intentionally reserved for vertex identity: using it as a distance
  // tolerance here falsely snaps nearby, off-edge contour points onto long edges,
@@ -152,6 +155,6 @@ export function sliceGeometry(input,plane,diagnostics=null){
   else cap.push(...a.toArray(),...c.toArray(),...b.toArray());
  }
  if(cap.length<9){if(src!==input)src.dispose();return fail('cap triangulation produced no valid faces');}
- const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a,surface.length/3);};
+ const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a,surface.length/3,p3.flatMap(point=>point.toArray()));};
  const out={positive:make(pos,true),negative:make(neg,false),center,normal:n};if(src!==input)src.dispose();return out;
 }
