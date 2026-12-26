@@ -130,14 +130,18 @@ export function sliceGeometry(input,plane,diagnostics=null){
  // Require every original rim edge to be present in the triangulation. If a
  // triangulator ever drops a collinear boundary point, reject rather than
  // silently creating a T-junction between shell and cap.
- const capEdges=new Set();
+ const capEdgeCounts=new Map();
  for(const tri of triangles)for(let e=0;e<3;e++){
   const a=tri[e],b=tri[(e+1)%3],edge=a<b?`${a}:${b}`:`${b}:${a}`;
-  capEdges.add(edge);
+  capEdgeCounts.set(edge,(capEdgeCounts.get(edge)||0)+1);
  }
  for(let i=0;i<contour.length;i++){
-  const j=(i+1)%contour.length,edge=i<j?`${i}:${j}`:`${j}:${i}`;
-  if(!capEdges.has(edge)){if(src!==input)src.dispose();return fail('cap triangulation omitted a boundary edge');}
+  const j=(i+1)%contour.length,edge=i<j?`${i}:${j}`:`${j}:${i}`,count=capEdgeCounts.get(edge)||0;
+  if(count!==1){
+   if(diagnostics){diagnostics.capBoundary={edge:[i,j],incidence:count,vertices:[p3[i].toArray(),p3[j].toArray()],contour:p3.map(x=>x.toArray())};}
+   if(src!==input)src.dispose();
+   return fail(count===0?'cap triangulation omitted a boundary edge':'cap triangulation used a boundary edge more than once');
+  }
  }
  const cap=[];
  for(const tri of triangles){
