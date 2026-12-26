@@ -279,10 +279,10 @@ test('100 real cut-reset cycles keep GPU resources bounded and the scene respons
   await page.waitForTimeout(300);
   const baseline = await page.evaluate(() => window.__gameDiagnostics());
   const checkpoints = [];
-
+  const rect = await canvas.boundingBox(); // canvas layout is static; per-cycle boundingBox forced layout+CDP roundtrip
+  expect(rect, 'canvas missing').not.toBeNull();
+  const startedAt = Date.now();
   for (let cycle = 0; cycle < 100; cycle++) {
-    const rect = await canvas.boundingBox();
-    expect(rect, `canvas missing at cycle ${cycle + 1}`).not.toBeNull();
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height / 2;
     await page.mouse.move(x - 76, y);
@@ -295,8 +295,9 @@ test('100 real cut-reset cycles keep GPU resources bounded and the scene respons
     await page.locator('#resetBtn').click();
     await expect(page.locator('#progressText')).toHaveText('0 / 3');
     if ((cycle + 1) % 10 === 0) {
-      const state = await page.evaluate(() => window.__gameDiagnostics());
-      checkpoints.push({ cycle: cycle + 1, geometries: state.geometries, textures: state.textures, fragments: state.fragments.length });
+      const state = await page.evaluate(() => ({ ...window.__gameDiagnostics(), heapMB: performance.memory ? performance.memory.usedJSHeapSize/1048576 : null, sceneObjects: window.__gameDiagnostics().sceneObjects }));
+      checkpoints.push({ cycle: cycle + 1, elapsedMs: Date.now()-startedAt, heapMB: state.heapMB, geometries: state.geometries, textures: state.textures, fragments: state.fragments.length, sceneObjects: state.sceneObjects });
+      console.log('CHECKPOINT', JSON.stringify(checkpoints[checkpoints.length-1]));
       expect(state.geometries, `geometry leak at cycle ${cycle + 1}`).toBeLessThanOrEqual(baseline.geometries + 1);
       expect(state.textures, `texture leak at cycle ${cycle + 1}`).toBeLessThanOrEqual(baseline.textures);
       expect(state.fragments, `fragment leak at cycle ${cycle + 1}`).toHaveLength(1);

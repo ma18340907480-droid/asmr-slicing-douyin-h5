@@ -17,7 +17,8 @@ scene.fog = new THREE.Fog(0x171c29, 6, 15);
 const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
 camera.position.set(0, 0.25, 7.4);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+const testMode = new URLSearchParams(location.search).has('test');
+renderer.setPixelRatio(testMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.7)); // SwiftShader bottleneck: software raster at 1.7x DPR dominated 100-cycle test (5.2m local); production unchanged
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
