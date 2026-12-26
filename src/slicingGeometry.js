@@ -44,7 +44,7 @@ function build(values,surfaceVertexCount,capBoundaryValues=[]){
  // must not be split by nearby contour points.
  // creating overlapping cap faces and non-manifold edge incidence.
  for(const {tri,material} of rawFaces){
-  const boundary=[];let subdivided=false,candidateIds=materialVertexIds[material];
+  const boundary=[];let subdivided=false,candidateIds=material===0?materialVertexIds[0]:new Set();
   for(let e=0;e<3;e++){
    const ia=tri[e],ib=tri[(e+1)%3],a=new THREE.Vector3(...vertices.slice(ia*3,ia*3+3)),b=new THREE.Vector3(...vertices.slice(ib*3,ib*3+3)),ab=b.clone().sub(a),len2=ab.lengthSq();
    const on=[],edgeKey=ia<ib?`${ia}:${ib}`:`${ib}:${ia}`;
