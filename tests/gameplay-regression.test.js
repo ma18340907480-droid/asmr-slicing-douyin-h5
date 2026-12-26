@@ -188,3 +188,12 @@ test('oriented fragment floor support uses projected half extents', () => {
   assert.ok(Math.abs(radiusY - 1) < 1e-6, 'rotated long axis must determine floor support');
   geometry.dispose();
 });
+
+
+test('swipe audio follows pointer movement and fades out on release or cancellation', () => {
+  assert.match(source, /startSwipeAudio\(currentConfig\(\)\.shape\)/);
+  assert.match(source, /renderer\.domElement\.addEventListener\('pointermove'/);
+  assert.match(source, /updateSwipeAudio\(distance,/);
+  assert.match(source, /stopSwipeAudio\(\)/);
+  assert.match(source, /activeSwipe\.gain\.gain\.setTargetAtTime\(\.0001/);
+});

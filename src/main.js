@@ -43,7 +43,7 @@ const palette = [
   { name: 'FOAM · STRAWBERRY', color: 0xf27f9c, rough: .7, target: 5, label: '切成 5 块', shape: 'foam' }
 ];
 let level = 0, coins = 120, pieces = 1, soundOn = true, audioCtx = null, active = null, dragging = false, swipeStart = null, lastCutAt = 0, complete = false;
-let idleTime = 0, combo = 0, score = 0, lastSuccessfulCutAt = 0;
+let idleTime = 0, combo = 0, score = 0, lastSuccessfulCutAt = 0, swipeAudio = null, swipeAudioLastPoint = null;
 
 function materialFor(color, roughness, cap = false) {
   return new THREE.MeshPhysicalMaterial({ color, roughness: cap ? Math.min(.95, roughness + .08) : roughness, metalness: 0.02, clearcoat: cap ? 0.03 : .22, clearcoatRoughness: .32, side: THREE.DoubleSide });
@@ -180,19 +180,29 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (!hit) return;
   active = hit.object;
   const p = pointerToObjectPlane(e, active); if (!p) return;
-  dragging = true; swipeStart = p;
+  dragging = true; swipeStart = p; swipeAudioLastPoint = p.clone();
+  startSwipeAudio(currentConfig().shape);
   renderer.domElement.setPointerCapture?.(e.pointerId);
   ui.hint.style.opacity = '0';
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!dragging || !active) return;
+  const p = pointerToObjectPlane(e, active);
+  if (!p || !swipeAudioLastPoint) return;
+  const distance = p.distanceTo(swipeAudioLastPoint);
+  updateSwipeAudio(distance, Math.max(.008, clock.getDelta()), currentConfig().shape);
+  swipeAudioLastPoint.copy(p);
 });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!dragging) return;
   dragging = false;
   const selected = active;
   const p = selected ? pointerToObjectPlane(e, selected) : null;
+  stopSwipeAudio();
   if (p && swipeStart && selected) performCut(swipeStart, p, selected);
-  swipeStart = null;
+  swipeStart = null; swipeAudioLastPoint = null;
 });
-renderer.domElement.addEventListener('pointercancel', () => { dragging = false; swipeStart = null; active = null; });
+renderer.domElement.addEventListener('pointercancel', () => { dragging = false; stopSwipeAudio(); swipeStart = null; swipeAudioLastPoint = null; active = null; });
 
 function ensureAudio() { if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); } if (audioCtx?.state === 'suspended') audioCtx.resume(); }
 function noiseBuffer(duration) { const length = Math.floor(audioCtx.sampleRate * duration); const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate); const data = buffer.getChannelData(0); for (let i=0;i<length;i++) data[i] = (Math.random()*2-1) * (1-i/length); return buffer; }
@@ -204,9 +214,45 @@ function playCutSound(distance, shape, comboCount = 1) {
   src.connect(filter).connect(gain).connect(audioCtx.destination); src.start(now); src.stop(now + .23);
   const osc = audioCtx.createOscillator(); const og = audioCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(shape === 'jelly' ? 390 : shape === 'soap' ? 260 : 180, now); osc.frequency.exponentialRampToValueAtTime(80, now + .12); og.gain.setValueAtTime(.0001, now); og.gain.exponentialRampToValueAtTime(.045, now + .012); og.gain.exponentialRampToValueAtTime(.0001, now + .15); osc.connect(og).connect(audioCtx.destination); osc.start(now); osc.stop(now + .16);
 }
+function startSwipeAudio(shape) {
+  if (!soundOn) return;
+  ensureAudio(); if (!audioCtx || swipeAudio) return;
+  const length = Math.floor(audioCtx.sampleRate * .55);
+  const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * .62;
+  const source = audioCtx.createBufferSource(); source.buffer = buffer; source.loop = true;
+  const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass';
+  filter.frequency.value = shape === 'jelly' ? 850 : shape === 'sand' ? 1450 : shape === 'soap' ? 2600 : 1900;
+  filter.Q.value = .7;
+  const gain = audioCtx.createGain(); const now = audioCtx.currentTime;
+  gain.gain.setValueAtTime(.0001, now); gain.gain.linearRampToValueAtTime(.018, now + .045);
+  source.connect(filter).connect(gain).connect(audioCtx.destination); source.start(now);
+  swipeAudio = { source, filter, gain, shape };
+}
+function updateSwipeAudio(distance, elapsed, shape) {
+  if (!soundOn || !swipeAudio || !audioCtx) return;
+  const speed = THREE.MathUtils.clamp(distance / Math.max(.008, elapsed), 0, 2.8);
+  const now = audioCtx.currentTime;
+  const targetGain = .009 + speed * .012;
+  const baseFrequency = shape === 'jelly' ? 850 : shape === 'sand' ? 1450 : shape === 'soap' ? 2600 : 1900;
+  swipeAudio.gain.gain.setTargetAtTime(Math.min(.043, targetGain), now, .025);
+  swipeAudio.filter.frequency.setTargetAtTime(baseFrequency * (1 + speed * .38), now, .035);
+}
+function stopSwipeAudio() {
+  if (!swipeAudio || !audioCtx) return;
+  const activeSwipe = swipeAudio; swipeAudio = null;
+  const now = audioCtx.currentTime;
+  activeSwipe.gain.gain.cancelScheduledValues(now);
+  activeSwipe.gain.gain.setTargetAtTime(.0001, now, .025);
+  activeSwipe.source.stop(now + .12);
+  activeSwipe.source.onended = () => {
+    activeSwipe.source.disconnect(); activeSwipe.filter.disconnect(); activeSwipe.gain.disconnect();
+  };
+}
 function showToast(text) { ui.toast.textContent = text; ui.toast.classList.add('show'); clearTimeout(showToast.timer); showToast.timer = setTimeout(() => ui.toast.classList.remove('show'), 1500); }
 
-ui.sound.addEventListener('click', () => { soundOn = !soundOn; ui.sound.textContent = soundOn ? '♫' : '♪̸'; ui.sound.style.opacity = soundOn ? '1' : '.55'; if (soundOn) ensureAudio(); });
+ui.sound.addEventListener('click', () => { soundOn = !soundOn; if (!soundOn) stopSwipeAudio(); ui.sound.textContent = soundOn ? '♫' : '♪̸'; ui.sound.style.opacity = soundOn ? '1' : '.55'; if (soundOn) ensureAudio(); });
 ui.reset.addEventListener('click', () => { makeTarget(); showToast('物体已重置'); });
 ui.next.addEventListener('click', () => { if (!complete) return; coins += 35; ui.coins.textContent = coins; ui.resultCopy.textContent = `完成 ${currentConfig().label}，获得 35 枚金币` ; ui.modal.classList.remove('hidden'); });
 ui.continue.addEventListener('click', () => { level++; makeTarget(); });
