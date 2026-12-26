@@ -252,3 +252,52 @@ test('browser fragment physics remains finite, moves, and respects the floor', a
   expect(settled.every(fragment => fragment.bottom >= -1.235)).toBeTruthy();
   expect(pageErrors).toEqual([]);
 });
+
+
+test('100 real cut-reset cycles keep GPU resources bounded and the scene responsive', async ({ page }) => {
+  // This is a sustained real-WebGL interaction test, not a mocked geometry loop.
+  // Keep the full 100 cuts and every resource assertion; allow for slower CI SwiftShader.
+  test.setTimeout(360_000);
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?test=1');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => page.evaluate(() => typeof window.__gameDiagnostics)).toBe('function');
+  await page.waitForTimeout(300);
+  const baseline = await page.evaluate(() => window.__gameDiagnostics());
+  const checkpoints = [];
+
+  for (let cycle = 0; cycle < 100; cycle++) {
+    const rect = await canvas.boundingBox();
+    expect(rect, `canvas missing at cycle ${cycle + 1}`).not.toBeNull();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(x - 76, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 76, y, { steps: 12 });
+    await page.mouse.up();
+    const failure = await canvas.getAttribute('data-slice-failure');
+    await expect(page.locator('#progressText'), `cycle ${cycle + 1}; slice failure: ${failure || 'none'}`)
+      .toHaveText('1 / 3', { timeout: 5000 });
+    await page.locator('#resetBtn').click();
+    await expect(page.locator('#progressText')).toHaveText('0 / 3');
+    if ((cycle + 1) % 10 === 0) {
+      const state = await page.evaluate(() => window.__gameDiagnostics());
+      checkpoints.push({ cycle: cycle + 1, geometries: state.geometries, textures: state.textures, fragments: state.fragments.length });
+      expect(state.geometries, `geometry leak at cycle ${cycle + 1}`).toBeLessThanOrEqual(baseline.geometries + 1);
+      expect(state.textures, `texture leak at cycle ${cycle + 1}`).toBeLessThanOrEqual(baseline.textures);
+      expect(state.fragments, `fragment leak at cycle ${cycle + 1}`).toHaveLength(1);
+      await expect(canvas).toBeVisible();
+    }
+  }
+
+  const final = await page.evaluate(() => window.__gameDiagnostics());
+  expect(final.geometries).toBeLessThanOrEqual(baseline.geometries + 1);
+  expect(final.textures).toBeLessThanOrEqual(baseline.textures);
+  expect(final.fragments).toHaveLength(1);
+  expect(final.disposed).toBeFalsy();
+  expect(pageErrors).toEqual([]);
+  expect(checkpoints).toHaveLength(10);
+});
