@@ -2,10 +2,28 @@ import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    window.__audioProbe = { starts: 0, stops: 0 };
+    window.__audioProbe = { starts: 0, stops: 0, closes: 0 };
+    window.__rafProbe = { pending: new Set() };
+    const nativeRaf = window.requestAnimationFrame.bind(window);
+    const nativeCancelRaf = window.cancelAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => {
+      let id;
+      id = nativeRaf(time => { window.__rafProbe.pending.delete(id); callback(time); });
+      window.__rafProbe.pending.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = id => {
+      window.__rafProbe.pending.delete(id);
+      return nativeCancelRaf(id);
+    };
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     const original = Ctx.prototype.createBufferSource;
+    const originalClose = Ctx.prototype.close;
+    Ctx.prototype.close = function (...args) {
+      window.__audioProbe.closes++;
+      return originalClose.apply(this, args);
+    };
     Ctx.prototype.createBufferSource = function () {
       const node = original.call(this);
       const start = node.start.bind(node);
@@ -107,4 +125,28 @@ test('reset cancels an in-progress swipe and stops its continuous audio', async 
   await page.mouse.up();
   await expect(page.locator('#progressText')).toHaveText('0 / 3');
   await expect(page.locator('#toast')).toContainText('物体已重置');
+});
+
+
+test('page exit stops the render loop, releases WebGL, and closes active audio', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  const rect = await canvas.boundingBox();
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.starts)).toBeGreaterThan(0);
+
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.stops)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.closes)).toBeGreaterThan(0);
+  const lifecycle = await page.evaluate(() => {
+    const gl = document.querySelector('#canvasHost canvas').getContext('webgl2') ||
+      document.querySelector('#canvasHost canvas').getContext('webgl');
+    return { pendingFrames: window.__rafProbe.pending.size, contextLost: gl.isContextLost() };
+  });
+  expect(lifecycle.pendingFrames).toBe(0);
+  expect(lifecycle.contextLost).toBeTruthy();
 });
