@@ -1,0 +1,89 @@
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__audioProbe = { starts: 0, stops: 0 };
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const original = Ctx.prototype.createBufferSource;
+    Ctx.prototype.createBufferSource = function () {
+      const node = original.call(this);
+      const start = node.start.bind(node);
+      const stop = node.stop.bind(node);
+      node.start = (...args) => { window.__audioProbe.starts++; return start(...args); };
+      node.stop = (...args) => { window.__audioProbe.stops++; return stop(...args); };
+      return node;
+    };
+  });
+});
+
+test('mobile portrait loads a live WebGL scene without runtime errors', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  await expect(page.locator('#levelLabel')).toHaveText('LEVEL 01');
+  const webgl = await canvas.evaluate(el => {
+    const gl = el.getContext('webgl2') || el.getContext('webgl');
+    return !!gl && el.width > 0 && el.height > 0;
+  });
+  expect(webgl).toBeTruthy();
+  const dimensions = await page.evaluate(() => ({
+    width: document.documentElement.clientWidth,
+    height: document.documentElement.clientHeight,
+    gameWidth: document.querySelector('#game').getBoundingClientRect().width,
+    gameHeight: document.querySelector('#game').getBoundingClientRect().height
+  }));
+  expect(dimensions.gameWidth).toBeLessThanOrEqual(dimensions.width);
+  expect(dimensions.gameHeight).toBeGreaterThanOrEqual(560);
+  expect(pageErrors).toEqual([]);
+});
+
+test('real pointer swipe cuts a fragment and starts/stops continuous swipe audio', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+
+  const rect = await canvas.boundingBox();
+  expect(rect).not.toBeNull();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await page.mouse.move(x - 76, y);
+  await page.mouse.down();
+  await page.waitForTimeout(80);
+  await page.mouse.move(x + 76, y, { steps: 12 });
+  await page.waitForTimeout(80);
+
+  const audioDuringSwipe = await page.evaluate(() => ({
+    state: window.__audioProbe,
+    context: window.__audioContextState || null
+  }));
+  expect(audioDuringSwipe.state.starts).toBeGreaterThan(0);
+
+  await page.mouse.up();
+  await expect(page.locator('#progressText')).toHaveText('1 / 3', { timeout: 5000 });
+  await expect(page.locator('#toast')).toContainText('切开');
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.stops)).toBeGreaterThan(0);
+  expect(pageErrors).toEqual([]);
+});
+
+test('reset restores the initial level state after a completed cut', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const rect = await page.locator('#canvasHost canvas').boundingBox();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await page.mouse.move(x - 76, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 76, y, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.locator('#progressText')).toHaveText('1 / 3', { timeout: 5000 });
+  await page.locator('#resetBtn').click();
+  await expect(page.locator('#progressText')).toHaveText('0 / 3');
+  await expect(page.locator('#levelLabel')).toHaveText('LEVEL 01');
+});
