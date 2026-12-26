@@ -157,7 +157,12 @@ export function sliceGeometry(input,plane,diagnostics=null){
   const ab=contour[tri[1]].clone().sub(contour[tri[0]]),ac=contour[tri[2]].clone().sub(contour[tri[0]]),bc=contour[tri[2]].clone().sub(contour[tri[1]]);
   const signed=ab.x*ac.y-ab.y*ac.x,maxEdgeSq=Math.max(ab.lengthSq(),ac.lengthSq(),bc.lengthSq());
   // Filter only scale-relative collinear ears; keep narrow but valid faces.
-  if(Math.abs(signed)<=1e-5*maxEdgeSq)continue;
+  // Keep every non-zero-area ear, including very narrow but valid boundary
+  // triangles. The previous scale-relative cutoff removed these faces after
+  // the contour-edge audit, leaving shell/cap T-junctions and non-manifold rims.
+  // Reject only numerically zero-area ears; build() handles shared boundary
+  // subdivision consistently for surface and cap materials.
+  if(Math.abs(signed)<1e-12)continue;
   if(signed>0)cap.push(...a.toArray(),...b.toArray(),...c.toArray());
   else cap.push(...a.toArray(),...c.toArray(),...b.toArray());
  }
