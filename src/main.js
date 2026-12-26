@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { sliceGeometry } from './slicingGeometry.js';
+import { getOBB, intersectOBB, projectedRadius } from './fragmentPhysics.js';
 
 const host = document.querySelector('#canvasHost');
 const stage = document.querySelector('#stage');
@@ -7,7 +9,7 @@ const ui = {
   progress: document.querySelector('#progress'), progressText: document.querySelector('#progressText'), material: document.querySelector('#materialLabel'),
   hint: document.querySelector('#hint'), next: document.querySelector('#nextBtn'), reset: document.querySelector('#resetBtn'),
   sound: document.querySelector('#soundBtn'), modal: document.querySelector('#resultModal'), continue: document.querySelector('#continueBtn'),
-  resultCopy: document.querySelector('#resultCopy'), flash: document.querySelector('#sliceFlash'), toast: document.querySelector('#toast')
+  resultCopy: document.querySelector('#resultCopy'), combo: document.querySelector('#comboHud'), score: document.querySelector('#scoreHud'), flash: document.querySelector('#sliceFlash'), toast: document.querySelector('#toast')
 };
 
 const scene = new THREE.Scene();
@@ -41,7 +43,8 @@ const palette = [
   { name: 'FOAM · STRAWBERRY', color: 0xf27f9c, rough: .7, target: 5, label: '切成 5 块', shape: 'foam' }
 ];
 let level = 0, coins = 120, pieces = 1, soundOn = true, audioCtx = null, active = null, dragging = false, swipeStart = null, lastCutAt = 0, complete = false;
-let idleTime = 0;
+let idleTime = 0, combo = 0, score = 0, lastSuccessfulCutAt = 0, swipeAudio = null, swipeAudioLastPoint = null, swipeAudioLastAt = 0;
+let disposed = false, animationFrameId = 0;
 
 function materialFor(color, roughness, cap = false) {
   return new THREE.MeshPhysicalMaterial({ color, roughness: cap ? Math.min(.95, roughness + .08) : roughness, metalness: 0.02, clearcoat: cap ? 0.03 : .22, clearcoatRoughness: .32, side: THREE.DoubleSide });
@@ -69,7 +72,7 @@ function disposeGroup(group) {
   }
 }
 function makeTarget() {
-  disposeGroup(cuttable); active = null; complete = false; pieces = 1;
+  disposeGroup(cuttable); active = null; complete = false; pieces = 1; combo = 0; lastSuccessfulCutAt = 0; ui.combo.textContent = 'COMBO ×0'; ui.score.textContent = `SCORE ${score}`;
   const cfg = palette[level % palette.length];
   const geo = createShapeGeometry(cfg.shape);
   const mat = materialFor(cfg.color, cfg.rough);
@@ -82,71 +85,6 @@ function makeTarget() {
   ui.next.disabled = true; ui.next.querySelector('span').textContent = '完成本关';
   ui.hint.style.opacity = '1';
   ui.modal.classList.add('hidden');
-}
-
-// Convex closed-mesh plane splitter. Each triangle is clipped to both half-spaces;
-// the intersection contour is sorted and capped to create two watertight pieces.
-function sliceGeometry(sourceGeometry, plane, outerMaterial, capMaterial) {
-  const source = sourceGeometry.index ? sourceGeometry.toNonIndexed() : sourceGeometry;
-  const pos = source.attributes.position;
-  const positive = [], negative = [], intersections = [];
-  const eps = 1e-5;
-  const getV = i => new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i));
-  const intersect = (a, b, da, db) => {
-    const t = da / (da - db);
-    return a.clone().lerp(b, THREE.MathUtils.clamp(t, 0, 1));
-  };
-  const clipTri = (verts, distances, sign, output) => {
-    let poly = verts.map((v, i) => ({ v, d: distances[i] * sign }));
-    const result = [];
-    for (let i = 0; i < poly.length; i++) {
-      const cur = poly[i], prev = poly[(i + poly.length - 1) % poly.length];
-      const curIn = cur.d >= -eps, prevIn = prev.d >= -eps;
-      if (curIn !== prevIn) result.push(intersect(prev.v, cur.v, prev.d, cur.d));
-      if (curIn) result.push(cur.v.clone());
-    }
-    if (result.length >= 3) for (let i = 1; i < result.length - 1; i++) output.push(...result[0].toArray(), ...result[i].toArray(), ...result[i + 1].toArray());
-  };
-  for (let i = 0; i < pos.count; i += 3) {
-    const v = [getV(i), getV(i + 1), getV(i + 2)];
-    const d = v.map(p => plane.distanceToPoint(p));
-    clipTri(v, d, 1, positive); clipTri(v, d, -1, negative);
-    const hits = [];
-    for (let e = 0; e < 3; e++) {
-      const j = (e + 1) % 3;
-      if ((d[e] > eps && d[j] < -eps) || (d[e] < -eps && d[j] > eps)) hits.push(intersect(v[e], v[j], d[e], d[j]));
-      else if (Math.abs(d[e]) <= eps) hits.push(v[e].clone());
-    }
-    if (hits.length >= 2) intersections.push(hits[0], hits[1]);
-  }
-  const unique = [];
-  for (const p of intersections) if (!unique.some(q => q.distanceToSquared(p) < 1e-8)) unique.push(p);
-  if (unique.length < 3 || positive.length < 9 || negative.length < 9) return null;
-  const center = unique.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / unique.length);
-  const n = plane.normal.clone().normalize();
-  const ref = Math.abs(n.y) < .9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-  const u = new THREE.Vector3().crossVectors(ref, n).normalize();
-  const vAxis = new THREE.Vector3().crossVectors(n, u).normalize();
-  unique.sort((a, b) => Math.atan2(a.clone().sub(center).dot(vAxis), a.clone().sub(center).dot(u)) - Math.atan2(b.clone().sub(center).dot(vAxis), b.clone().sub(center).dot(u)));
-  const capPos = [];
-  for (let i = 1; i < unique.length - 1; i++) {
-    capPos.push(...center.toArray(), ...unique[i].toArray(), ...unique[i + 1].toArray());
-  }
-  const makeGeo = (surface, capReverse) => {
-    const arr = surface.slice(); const start = arr.length / 3;
-    for (let i = 1; i < unique.length - 1; i++) {
-      const a = unique[0], b = unique[i], c = unique[i + 1];
-      if (capReverse) arr.push(...a.toArray(), ...c.toArray(), ...b.toArray());
-      else arr.push(...a.toArray(), ...b.toArray(), ...c.toArray());
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-    const surfaceCount = surface.length / 3;
-    g.clearGroups(); if (surfaceCount) g.addGroup(0, surfaceCount, 0); if (arr.length / 3 > surfaceCount) g.addGroup(surfaceCount, arr.length / 3 - surfaceCount, 1);
-    g.computeVertexNormals(); g.computeBoundingSphere();
-    return g;
-  };
-  // Positive half has outward cap normal -n; negative half has +n.
-  return { positive: makeGeo(positive, true), negative: makeGeo(negative, false), center, normal: n };
 }
 
 function worldSwipePlane(start, end, mesh) {
@@ -162,8 +100,16 @@ function performCut(start, end, mesh = active) {
   if (!mesh || complete || Date.now() - lastCutAt < 130) return;
   lastCutAt = Date.now();
   const planeLocal = worldSwipePlane(start, end, mesh); if (!planeLocal) return;
-  const result = sliceGeometry(mesh.geometry, planeLocal, mesh.material, mesh.material);
-  if (!result) { showToast('再划深一点试试'); return; }
+  const sliceDiagnostics = {};
+  const result = sliceGeometry(mesh.geometry, planeLocal, sliceDiagnostics);
+  if (!result) {
+    // Keep a machine-readable rejection reason for browser regression tests;
+    // the player-facing hint remains concise and does not expose internals.
+    renderer.domElement.dataset.sliceFailure = sliceDiagnostics.reason || 'unknown';
+    showToast('再划深一点试试');
+    return;
+  }
+  delete renderer.domElement.dataset.sliceFailure;
 
   const parent = mesh.parent;
   const oldPos = mesh.position.clone();
@@ -182,6 +128,10 @@ function performCut(start, end, mesh = active) {
     piece.userData.velocity = new THREE.Vector3((Math.random() - .5) * .34, .12 + Math.random() * .12, (Math.random() - .5) * .18);
     piece.userData.angular = new THREE.Vector3((Math.random() - .5) * .45, (Math.random() - .5) * .55, (Math.random() - .5) * .35);
     piece.userData.bounces = 0;
+    geometry.computeBoundingSphere();
+    piece.userData.baseScale = oldScale.clone();
+    piece.userData.jellyPulse = currentConfig().shape === 'jelly' ? .32 : 0;
+    piece.userData.jellyPulseAge = 0;
     return piece;
   };
   const positive = makePiece(result.positive, 1);
@@ -195,19 +145,25 @@ function performCut(start, end, mesh = active) {
   active = null;
 
   pieces += 1;
+  const now = Date.now();
+  combo = now - lastSuccessfulCutAt <= 1800 ? combo + 1 : 1;
+  lastSuccessfulCutAt = now;
+  score += 100 * combo;
+  ui.combo.textContent = `COMBO ×${combo}`;
+  ui.score.textContent = `SCORE ${score}`;
   const cfg = currentConfig();
   ui.progress.style.width = `${Math.min(100, (pieces - 1) / cfg.target * 100)}%`;
   ui.progressText.textContent = `${pieces - 1} / ${cfg.target}`;
   ui.hint.style.opacity = '0';
   ui.flash.classList.remove('active'); void ui.flash.offsetWidth; ui.flash.classList.add('active');
-  playCutSound(start.distanceTo(end), cfg.shape);
+  playCutSound(start.distanceTo(end), cfg.shape, combo);
   if (pieces >= cfg.target) {
     complete = true;
     ui.next.disabled = false;
     ui.next.querySelector('span').textContent = '领取奖励';
     showToast('目标完成！');
   } else {
-    showToast('切开了！继续切任意碎块');
+    showToast(combo > 1 ? `连击 ×${combo}！` : '切开了！继续切任意碎块');
   }
 }
 function currentConfig() { return palette[level % palette.length]; }
@@ -233,34 +189,89 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (!hit) return;
   active = hit.object;
   const p = pointerToObjectPlane(e, active); if (!p) return;
-  dragging = true; swipeStart = p;
+  dragging = true; swipeStart = p; swipeAudioLastPoint = p.clone(); swipeAudioLastAt = performance.now();
+  startSwipeAudio(currentConfig().shape);
   renderer.domElement.setPointerCapture?.(e.pointerId);
   ui.hint.style.opacity = '0';
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!dragging || !active) return;
+  const p = pointerToObjectPlane(e, active);
+  if (!p || !swipeAudioLastPoint) return;
+  const distance = p.distanceTo(swipeAudioLastPoint);
+  const now = performance.now();
+  updateSwipeAudio(distance, Math.max(.008, (now - swipeAudioLastAt) / 1000), currentConfig().shape);
+  swipeAudioLastAt = now; swipeAudioLastPoint.copy(p);
 });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!dragging) return;
   dragging = false;
   const selected = active;
   const p = selected ? pointerToObjectPlane(e, selected) : null;
+  stopSwipeAudio();
   if (p && swipeStart && selected) performCut(swipeStart, p, selected);
-  swipeStart = null;
+  swipeStart = null; swipeAudioLastPoint = null;
 });
-renderer.domElement.addEventListener('pointercancel', () => { dragging = false; swipeStart = null; active = null; });
+renderer.domElement.addEventListener('pointercancel', cancelActiveSwipe);
 
 function ensureAudio() { if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); } if (audioCtx?.state === 'suspended') audioCtx.resume(); }
 function noiseBuffer(duration) { const length = Math.floor(audioCtx.sampleRate * duration); const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate); const data = buffer.getChannelData(0); for (let i=0;i<length;i++) data[i] = (Math.random()*2-1) * (1-i/length); return buffer; }
-function playCutSound(distance, shape) {
+function playCutSound(distance, shape, comboCount = 1) {
   if (!soundOn) return; ensureAudio(); if (!audioCtx) return;
   const now = audioCtx.currentTime; const speed = THREE.MathUtils.clamp(distance * 2.4, .3, 1.8);
-  const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer(.22); const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = shape === 'jelly' ? 1250 : 2200;
-  const gain = audioCtx.createGain(); gain.gain.setValueAtTime(.0001, now); gain.gain.exponentialRampToValueAtTime(.17 * speed, now + .018); gain.gain.exponentialRampToValueAtTime(.0001, now + .2);
+  const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer(.22); const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = shape === 'jelly' ? 1050 : shape === 'sand' ? 1650 : shape === 'soap' ? 3100 : 2200;
+  const gain = audioCtx.createGain(); gain.gain.setValueAtTime(.0001, now); gain.gain.exponentialRampToValueAtTime(Math.min(.24, .17 * speed * (1 + Math.min(comboCount - 1, 4) * .08)), now + .018); gain.gain.exponentialRampToValueAtTime(.0001, now + .2);
   src.connect(filter).connect(gain).connect(audioCtx.destination); src.start(now); src.stop(now + .23);
-  const osc = audioCtx.createOscillator(); const og = audioCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(shape === 'jelly' ? 420 : 180, now); osc.frequency.exponentialRampToValueAtTime(80, now + .12); og.gain.setValueAtTime(.0001, now); og.gain.exponentialRampToValueAtTime(.045, now + .012); og.gain.exponentialRampToValueAtTime(.0001, now + .15); osc.connect(og).connect(audioCtx.destination); osc.start(now); osc.stop(now + .16);
+  const osc = audioCtx.createOscillator(); const og = audioCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(shape === 'jelly' ? 390 : shape === 'soap' ? 260 : 180, now); osc.frequency.exponentialRampToValueAtTime(80, now + .12); og.gain.setValueAtTime(.0001, now); og.gain.exponentialRampToValueAtTime(.045, now + .012); og.gain.exponentialRampToValueAtTime(.0001, now + .15); osc.connect(og).connect(audioCtx.destination); osc.start(now); osc.stop(now + .16);
+}
+function startSwipeAudio(shape) {
+  if (!soundOn) return;
+  ensureAudio(); if (!audioCtx || swipeAudio) return;
+  const length = Math.floor(audioCtx.sampleRate * .55);
+  const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * .62;
+  const source = audioCtx.createBufferSource(); source.buffer = buffer; source.loop = true;
+  const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass';
+  filter.frequency.value = shape === 'jelly' ? 850 : shape === 'sand' ? 1450 : shape === 'soap' ? 2600 : 1900;
+  filter.Q.value = .7;
+  const gain = audioCtx.createGain(); const now = audioCtx.currentTime;
+  gain.gain.setValueAtTime(.0001, now); gain.gain.linearRampToValueAtTime(.018, now + .045);
+  source.connect(filter).connect(gain).connect(audioCtx.destination); source.start(now);
+  swipeAudio = { source, filter, gain, shape };
+}
+function updateSwipeAudio(distance, elapsed, shape) {
+  if (!soundOn || !swipeAudio || !audioCtx) return;
+  const speed = THREE.MathUtils.clamp(distance / Math.max(.008, elapsed), 0, 2.8);
+  const now = audioCtx.currentTime;
+  const targetGain = .009 + speed * .012;
+  const baseFrequency = shape === 'jelly' ? 850 : shape === 'sand' ? 1450 : shape === 'soap' ? 2600 : 1900;
+  swipeAudio.gain.gain.setTargetAtTime(Math.min(.043, targetGain), now, .025);
+  swipeAudio.filter.frequency.setTargetAtTime(baseFrequency * (1 + speed * .38), now, .035);
+}
+function cancelActiveSwipe() {
+  dragging = false;
+  swipeStart = null;
+  swipeAudioLastPoint = null;
+  swipeAudioLastAt = 0;
+  active = null;
+  stopSwipeAudio();
+}
+function stopSwipeAudio() {
+  if (!swipeAudio || !audioCtx) return;
+  const activeSwipe = swipeAudio; swipeAudio = null;
+  const now = audioCtx.currentTime;
+  activeSwipe.gain.gain.cancelScheduledValues(now);
+  activeSwipe.gain.gain.setTargetAtTime(.0001, now, .025);
+  activeSwipe.source.stop(now + .12);
+  activeSwipe.source.onended = () => {
+    activeSwipe.source.disconnect(); activeSwipe.filter.disconnect(); activeSwipe.gain.disconnect();
+  };
 }
 function showToast(text) { ui.toast.textContent = text; ui.toast.classList.add('show'); clearTimeout(showToast.timer); showToast.timer = setTimeout(() => ui.toast.classList.remove('show'), 1500); }
 
-ui.sound.addEventListener('click', () => { soundOn = !soundOn; ui.sound.textContent = soundOn ? '♫' : '♪̸'; ui.sound.style.opacity = soundOn ? '1' : '.55'; if (soundOn) ensureAudio(); });
-ui.reset.addEventListener('click', () => { makeTarget(); showToast('物体已重置'); });
+ui.sound.addEventListener('click', () => { soundOn = !soundOn; if (!soundOn) stopSwipeAudio(); ui.sound.textContent = soundOn ? '♫' : '♪̸'; ui.sound.style.opacity = soundOn ? '1' : '.55'; if (soundOn) ensureAudio(); });
+ui.reset.addEventListener('click', () => { cancelActiveSwipe(); makeTarget(); showToast('物体已重置'); });
 ui.next.addEventListener('click', () => { if (!complete) return; coins += 35; ui.coins.textContent = coins; ui.resultCopy.textContent = `完成 ${currentConfig().label}，获得 35 枚金币` ; ui.modal.classList.remove('hidden'); });
 ui.continue.addEventListener('click', () => { level++; makeTarget(); });
 
@@ -270,13 +281,24 @@ makeTarget();
 
 const clock = new THREE.Clock();
 function animate() {
-  requestAnimationFrame(animate);
+  if (disposed) return;
+  animationFrameId = requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), .033); idleTime += dt;
   for (const piece of cuttable.children) {
     if (!piece.userData.cuttable) continue;
     if (piece === active && !dragging) {
       piece.rotation.y += dt * .12;
       piece.rotation.z += (Math.sin(idleTime * .8) * .018 - (piece.rotation.z - .0)) * dt * .15;
+    }
+    const pulse = piece.userData.jellyPulse;
+    if (pulse > 0 && piece.userData.baseScale) {
+      piece.userData.jellyPulseAge += dt;
+      const t = Math.min(1, piece.userData.jellyPulseAge / pulse);
+      const envelope = Math.sin(Math.PI * t) * (1 - t * .25);
+      const squash = Math.sin(piece.userData.jellyPulseAge * 28) * envelope;
+      const base = piece.userData.baseScale;
+      piece.scale.set(base.x * (1 + squash * .12), base.y * (1 - squash * .17), base.z * (1 + squash * .12));
+      if (t >= 1) { piece.scale.copy(base); piece.userData.jellyPulse = 0; }
     }
     const velocity = piece.userData.velocity;
     if (velocity) {
@@ -286,21 +308,104 @@ function animate() {
       piece.rotation.x += angular.x * dt;
       piece.rotation.y += angular.y * dt;
       piece.rotation.z += angular.z * dt;
-      if (piece.position.y < -1.22) {
-        piece.position.y = -1.22;
-        velocity.y *= -.22;
+      piece.updateMatrixWorld(true);
+      const floorY = -1.22;
+      const floorBounds = getOBB(piece);
+      const bottom = floorBounds.center.y - projectedRadius(floorBounds, new THREE.Vector3(0, 1, 0));
+      if (bottom < floorY) {
+        piece.position.y += floorY - bottom;
+        if (Math.abs(velocity.y) > .055) velocity.y *= -.24;
+        else velocity.y = 0;
         velocity.x *= .78;
         velocity.z *= .78;
-        angular.multiplyScalar(.72);
+        angular.multiplyScalar(.68);
         piece.userData.bounces++;
       }
-      if (piece.userData.bounces > 2 && velocity.length() < .12) {
+      velocity.x *= Math.max(0, 1 - dt * 1.15);
+      velocity.z *= Math.max(0, 1 - dt * 1.15);
+      angular.multiplyScalar(Math.max(0, 1 - dt * .85));
+      if (piece.userData.bounces > 2 && velocity.length() < .09) {
         piece.userData.velocity = null;
         piece.userData.angular.set(0, 0, 0);
+      }
+    }
+  }
+  // Oriented-box SAT contacts: unlike bounding spheres, these follow each fragment's
+  // actual rotated bounds, avoiding large false collisions between thin pieces.
+  const fragments = cuttable.children.filter(piece => piece.userData.cuttable);
+  const bounds = fragments.map(piece => {
+    piece.updateMatrixWorld(true);
+    return { piece, box: getOBB(piece) };
+  });
+  for (let i = 0; i < bounds.length; i++) {
+    for (let j = i + 1; j < bounds.length; j++) {
+      const a = bounds[i], b = bounds[j];
+      const contact = intersectOBB(a.box, b.box);
+      if (!contact) continue;
+      const va = a.piece.userData.velocity;
+      const vb = b.piece.userData.velocity;
+      // Settled fragments are static until struck; never wake both bodies just because
+      // their conservative boxes overlap.
+      const invMassA = va ? 1 / Math.max(.08, a.box.half.x * a.box.half.y * a.box.half.z) : 0;
+      const invMassB = vb ? 1 / Math.max(.08, b.box.half.x * b.box.half.y * b.box.half.z) : 0;
+      const invMassSum = invMassA + invMassB;
+      if (invMassSum <= 0) continue;
+      const correction = Math.max(0, contact.depth - .001);
+      a.piece.position.addScaledVector(contact.normal, -correction * invMassA / invMassSum);
+      b.piece.position.addScaledVector(contact.normal, correction * invMassB / invMassSum);
+      const velocityA = va || new THREE.Vector3();
+      const velocityB = vb || new THREE.Vector3();
+      const relativeNormalSpeed = velocityB.clone().sub(velocityA).dot(contact.normal);
+      if (relativeNormalSpeed < 0) {
+        const impulse = -(1 + .22) * relativeNormalSpeed / invMassSum;
+        if (va) va.addScaledVector(contact.normal, -impulse * invMassA);
+        if (vb) vb.addScaledVector(contact.normal, impulse * invMassB);
+        if (va) a.piece.userData.bounces = (a.piece.userData.bounces || 0) + 1;
+        if (vb) b.piece.userData.bounces = (b.piece.userData.bounces || 0) + 1;
       }
     }
   }
   renderer.render(scene, camera);
 }
 animate();
-window.addEventListener('pagehide', () => { resizeObserver.disconnect(); renderer.dispose(); });
+function disposeRuntime() {
+  if (disposed) return;
+  disposed = true;
+  if (animationFrameId) cancelAnimationFrame(animationFrameId);
+  cancelActiveSwipe();
+  resizeObserver.disconnect();
+
+  // Dispose every GPU-backed resource once. Fragment meshes may share a surface material.
+  const geometries = new Set();
+  const materials = new Set();
+  scene.traverse(object => {
+    if (object.geometry) geometries.add(object.geometry);
+    if (Array.isArray(object.material)) object.material.forEach(material => materials.add(material));
+    else if (object.material) materials.add(object.material);
+  });
+  geometries.forEach(geometry => geometry.dispose());
+  materials.forEach(material => material.dispose());
+  renderer.renderLists.dispose();
+  renderer.dispose();
+  renderer.forceContextLoss();
+  if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
+}
+// Test-only diagnostics are deliberately absent from normal player sessions.
+if (new URLSearchParams(window.location.search).has('test')) {
+  window.__gameDiagnostics = () => ({
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    sceneObjects: scene.children.length,
+    fragments: cuttable.children.filter(piece => piece.userData.cuttable).map(piece => {
+      piece.updateMatrixWorld(true);
+      const bounds = getOBB(piece);
+      const bottom = bounds.center.y - projectedRadius(bounds, new THREE.Vector3(0, 1, 0));
+      const velocity = piece.userData.velocity;
+      return { position: piece.position.toArray(), velocity: velocity ? velocity.toArray() : [0, 0, 0], bottom, bounces: piece.userData.bounces || 0, moving: !!velocity };
+    }),
+    animationFramePending: animationFrameId !== 0,
+    disposed
+  });
+}
+
+window.addEventListener('pagehide', disposeRuntime, { once: true });
