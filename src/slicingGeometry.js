@@ -2,32 +2,70 @@ import * as THREE from 'three';
 const EPS=1e-7, WELD=1e-5; // match Float32 clipping precision and the geometric validation tolerance
 const key=p=>[p.x,p.y,p.z].map(v=>Math.round(v/WELD)).join(',');
 function build(values,surfaceVertexCount){
- const vertices=[],buckets=new Map(),faces=[],seen=new Set();let surfaceIndexCount=0;
+ const vertices=[],buckets=new Map(),rawFaces=[];
  const cell=(x,y,z)=>`${x},${y},${z}`;
  const vertexId=p=>{
   const cx=Math.floor(p.x/WELD),cy=Math.floor(p.y/WELD),cz=Math.floor(p.z/WELD),limit=WELD*WELD;
   let best=-1,bestD=limit;
-  // Search adjacent spatial-hash cells: rounding alone misses close points
-  // whenever they fall on opposite sides of a quantization boundary.
   for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
    const ids=buckets.get(cell(cx+x,cy+y,cz+z));if(!ids)continue;
    for(const id of ids){const dx=p.x-vertices[id*3],dy=p.y-vertices[id*3+1],dz=p.z-vertices[id*3+2],d=dx*dx+dy*dy+dz*dz;if(d<=bestD){best=id;bestD=d;}}
   }
   if(best>=0)return best;
-  const id=vertices.length/3;vertices.push(...p.toArray());const k=cell(cx,cy,cz);
+  const id=vertices.length/3;vertices.push(p.x,p.y,p.z);const k=cell(cx,cy,cz);
   if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(id);return id;
  };
+ // First pass: weld every input vertex before testing any edge for T-junctions.
  for(let i=0;i<values.length;i+=9){
-  const tri=[];
-  for(let j=0;j<9;j+=3){const p=new THREE.Vector3(...values.slice(i+j,i+j+3));tri.push(vertexId(p));}
+  const tri=[0,1,2].map(k=>vertexId(new THREE.Vector3(values[i+k*3],values[i+k*3+1],values[i+k*3+2])));
   if(new Set(tri).size!==3)continue;
   const a=new THREE.Vector3(...vertices.slice(tri[0]*3,tri[0]*3+3)),b=new THREE.Vector3(...vertices.slice(tri[1]*3,tri[1]*3+3)),c=new THREE.Vector3(...vertices.slice(tri[2]*3,tri[2]*3+3));
-  // Keep small but valid surface triangles: dropping them opens tiny holes along the cut rim.
-  if(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).lengthSq()<1e-24)continue;
-  const f=[...tri].sort((x,y)=>x-y).join(':');if(seen.has(f))continue;seen.add(f);faces.push(...tri);if(i<surfaceVertexCount*3)surfaceIndexCount+=3;
+  if(new THREE.Vector3().crossVectors(b.clone().sub(a),c.clone().sub(a)).lengthSq()<1e-24)continue;
+  rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
  }
- const used=[...new Set(faces)],remap=new Map(used.map((v,i)=>[v,i])),pos=[];for(const id of used)pos.push(...vertices.slice(id*3,id*3+3));
- const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(faces.map(i=>remap.get(i)));g.clearGroups();if(surfaceIndexCount)g.addGroup(0,surfaceIndexCount,0);if(faces.length>surfaceIndexCount)g.addGroup(surfaceIndexCount,faces.length-surfaceIndexCount,1);g.computeVertexNormals();g.computeBoundingSphere();return g;
+ const faces=[[],[]],seen=new Set(),tol2=WELD*WELD;
+ // Conform every triangle edge to all welded vertices lying on that segment.
+ // This removes T-junctions where one clipped triangle has an extra vertex
+ // on a shared edge but its neighbour still represents that edge as one span.
+ for(const {tri,material} of rawFaces){
+  const boundary=[];let subdivided=false;
+  for(let e=0;e<3;e++){
+   const ia=tri[e],ib=tri[(e+1)%3],a=new THREE.Vector3(...vertices.slice(ia*3,ia*3+3)),b=new THREE.Vector3(...vertices.slice(ib*3,ib*3+3)),ab=b.clone().sub(a),len2=ab.lengthSq();
+   const on=[];
+   for(let id=0;id<vertices.length/3;id++){
+    if(id===ia||id===ib)continue;
+    const q=new THREE.Vector3(...vertices.slice(id*3,id*3+3)),t=q.clone().sub(a).dot(ab)/len2;
+    if(t<=WELD/Math.sqrt(len2)||t>=1-WELD/Math.sqrt(len2))continue;
+    const closest=a.clone().addScaledVector(ab,t);
+    if(q.distanceToSquared(closest)<=tol2)on.push({id,t});
+   }
+   on.sort((x,y)=>x.t-y.t);
+   if(on.length)subdivided=true;
+   if(!boundary.length)boundary.push(ia);
+   for(const item of on)if(boundary.at(-1)!==item.id)boundary.push(item.id);
+   if(boundary.at(-1)!==ib)boundary.push(ib);
+  }
+  if(!subdivided){
+   const key=[...tri].sort((a,b)=>a-b).join(':');if(!seen.has(key)){seen.add(key);faces[material].push(...tri);}
+   continue;
+  }
+  const center=new THREE.Vector3();
+  for(const id of tri)center.add(new THREE.Vector3(...vertices.slice(id*3,id*3+3)));
+  center.multiplyScalar(1/3);
+  const centerId=vertices.length/3;vertices.push(center.x,center.y,center.z);
+  for(let i=0;i<boundary.length;i++){
+   const a=boundary[i],b=boundary[(i+1)%boundary.length];
+   if(a===b)continue;
+   const key=[centerId,a,b].sort((x,y)=>x-y).join(':');if(seen.has(key))continue;seen.add(key);
+   faces[material].push(centerId,a,b);
+  }
+ }
+ const used=[...new Set([...faces[0],...faces[1]])],remap=new Map(used.map((v,i)=>[v,i])),pos=[];
+ for(const id of used)pos.push(...vertices.slice(id*3,id*3+3));
+ const indices=[...faces[0],...faces[1]].map(i=>remap.get(i));
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(indices);g.clearGroups();
+ if(faces[0].length)g.addGroup(0,faces[0].length,0);if(faces[1].length)g.addGroup(faces[0].length,faces[1].length,1);
+ g.computeVertexNormals();g.computeBoundingSphere();return g;
 }
 export function sliceGeometry(input,plane,diagnostics=null){
  const fail=reason=>{if(diagnostics)diagnostics.reason=reason;return null;};
