@@ -29,11 +29,12 @@ function build(values,surfaceVertexCount){
  const used=[...new Set(faces)],remap=new Map(used.map((v,i)=>[v,i])),pos=[];for(const id of used)pos.push(...vertices.slice(id*3,id*3+3));
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(faces.map(i=>remap.get(i)));g.clearGroups();if(surfaceIndexCount)g.addGroup(0,surfaceIndexCount,0);if(faces.length>surfaceIndexCount)g.addGroup(surfaceIndexCount,faces.length-surfaceIndexCount,1);g.computeVertexNormals();g.computeBoundingSphere();return g;
 }
-export function sliceGeometry(input,plane){
+export function sliceGeometry(input,plane,diagnostics=null){
+ const fail=reason=>{if(diagnostics)diagnostics.reason=reason;return null;};
  const src=input.index?input.toNonIndexed():input,p=src.attributes.position,pos=[],neg=[],points=new Map(),segments=[];
  const cross=(a,b,da,db)=>a.clone().lerp(b,THREE.MathUtils.clamp(da/(da-db),0,1));
  const clip=(v,d,sign,out)=>{const q=[];for(let i=0;i<3;i++){const j=(i+1)%3,A=d[i]*sign,B=d[j]*sign,ia=A>=-EPS,ib=B>=-EPS;if(ia&&ib)q.push(v[j].clone());else if(ia&&!ib)q.push(cross(v[i],v[j],d[i],d[j]));else if(!ia&&ib)q.push(cross(v[i],v[j],d[i],d[j]),v[j].clone());}const a=[];for(const x of q)if(!a.length||x.distanceToSquared(a.at(-1))>EPS*EPS)a.push(x);if(a.length>1&&a[0].distanceToSquared(a.at(-1))<EPS*EPS)a.pop();for(let i=1;i+1<a.length;i++)out.push(...a[0].toArray(),...a[i].toArray(),...a[i+1].toArray());};
- for(let i=0;i<p.count;i+=3){const v=[0,1,2].map(k=>new THREE.Vector3(p.getX(i+k),p.getY(i+k),p.getZ(i+k))),d=v.map(x=>plane.distanceToPoint(x));if(d.some(x=>x>EPS)&&d.some(x=>x< -EPS)){const h=[];for(let e=0;e<3;e++){const j=(e+1)%3;if(d[e]*d[j]<-EPS*EPS)h.push(cross(v[e],v[j],d[e],d[j]));else if(Math.abs(d[e])<=EPS)h.push(v[e].clone());}const u=new Map(h.map(x=>[key(x),x]));if(u.size!==2){if(src!==input)src.dispose();return null;}const ks=[...u.keys()];for(const [k,x] of u)points.set(k,x);segments.push(ks);}clip(v,d,1,pos);clip(v,d,-1,neg);}
+ for(let i=0;i<p.count;i+=3){const v=[0,1,2].map(k=>new THREE.Vector3(p.getX(i+k),p.getY(i+k),p.getZ(i+k))),d=v.map(x=>plane.distanceToPoint(x));if(d.some(x=>x>EPS)&&d.some(x=>x< -EPS)){const h=[];for(let e=0;e<3;e++){const j=(e+1)%3;if(d[e]*d[j]<-EPS*EPS)h.push(cross(v[e],v[j],d[e],d[j]));else if(Math.abs(d[e])<=EPS)h.push(v[e].clone());}const u=new Map(h.map(x=>[key(x),x]));if(u.size!==2){if(src!==input)src.dispose();return fail('triangle-plane intersection did not yield exactly two unique points');}const ks=[...u.keys()];for(const [k,x] of u)points.set(k,x);segments.push(ks);}clip(v,d,1,pos);clip(v,d,-1,neg);}
  // Derive the cap contour from the actual clipped surface boundary, not a
  // second, independently reconstructed set of triangle-plane intersections.
  // This guarantees cap edges reuse the same Float32 coordinates as the shell.
@@ -54,11 +55,11 @@ export function sliceGeometry(input,plane){
  // A cut-plane edge shared by two clipped surface triangles is internal,
  // so cancel even incidences. Only edges appearing once form the cap rim.
  for(const {ka,kb,count} of boundary.values())if(count===1)segments.push([ka,kb]);
- if(pos.length<9||neg.length<9||segments.length<3){if(src!==input)src.dispose();return null;}
- const adj=new Map();for(const [a,b] of segments){if(!adj.has(a))adj.set(a,new Set());if(!adj.has(b))adj.set(b,new Set());adj.get(a).add(b);adj.get(b).add(a);}if([...adj.values()].some(x=>x.size!==2)){if(src!==input)src.dispose();return null;}
- const start=adj.keys().next().value,loop=[start];let prev=null,cur=start;for(let i=0;i<=adj.size;i++){const next=[...adj.get(cur)].find(x=>x!==prev);if(!next||next===start)break;if(loop.includes(next)){if(src!==input)src.dispose();return null;}loop.push(next);prev=cur;cur=next;}if(loop.length!==adj.size||!adj.get(cur).has(start)){if(src!==input)src.dispose();return null;}
+ if(pos.length<9||neg.length<9||segments.length<3){if(src!==input)src.dispose();return fail('empty half or fewer than three cap boundary edges');}
+ const adj=new Map();for(const [a,b] of segments){if(!adj.has(a))adj.set(a,new Set());if(!adj.has(b))adj.set(b,new Set());adj.get(a).add(b);adj.get(b).add(a);}if([...adj.values()].some(x=>x.size!==2)){if(src!==input)src.dispose();return fail('cap boundary vertex degree is not two');}
+ const start=adj.keys().next().value,loop=[start];let prev=null,cur=start;for(let i=0;i<=adj.size;i++){const next=[...adj.get(cur)].find(x=>x!==prev);if(!next||next===start)break;if(loop.includes(next)){if(src!==input)src.dispose();return fail('cap boundary revisits a vertex before closing');}loop.push(next);prev=cur;cur=next;}if(loop.length!==adj.size||!adj.get(cur).has(start)){if(src!==input)src.dispose();return fail('cap boundary is not one closed loop');}
  const n=plane.normal.clone().normalize(),ref=Math.abs(n.y)<.9?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0),u=new THREE.Vector3().crossVectors(ref,n).normalize(),vaxis=new THREE.Vector3().crossVectors(n,u).normalize(),p3=loop.map(k=>points.get(k)),center=p3.reduce((a,b)=>a.add(b),new THREE.Vector3()).multiplyScalar(1/p3.length),contour=p3.map(x=>new THREE.Vector2(x.clone().sub(center).dot(u),x.clone().sub(center).dot(vaxis)));
- let area=0;for(let i=0;i<contour.length;i++){const a=contour[i],b=contour[(i+1)%contour.length];area+=a.x*b.y-b.x*a.y;}if(Math.abs(area)<EPS){if(src!==input)src.dispose();return null;}if(area<0){contour.reverse();p3.reverse();}
+ let area=0;for(let i=0;i<contour.length;i++){const a=contour[i],b=contour[(i+1)%contour.length];area+=a.x*b.y-b.x*a.y;}if(Math.abs(area)<EPS){if(src!==input)src.dispose();return fail('cap contour area below tolerance');}if(area<0){contour.reverse();p3.reverse();}
  // The clipped surface already defines the exact cap boundary. Do not
  // re-triangulate it with Earcut and then guess which collinear points were
  // omitted: that creates T-junctions and overlapping cap edges. This simple
@@ -70,10 +71,10 @@ export function sliceGeometry(input,plane){
   const cross=(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);
   if(Math.abs(cross)<=EPS)continue;
   const sign=Math.sign(cross);
-  if(turn&&sign!==turn){if(src!==input)src.dispose();return null;}
+  if(turn&&sign!==turn){if(src!==input)src.dispose();return fail('cap contour is concave or inconsistently ordered');}
   turn=sign;
  }
- if(!turn){if(src!==input)src.dispose();return null;}
+ if(!turn){if(src!==input)src.dispose();return fail('cap contour is collinear');}
  const capCenter=p3.reduce((sum,x)=>sum.add(x),new THREE.Vector3()).multiplyScalar(1/p3.length);
  const cap=[];
  for(let i=0;i<p3.length;i++){
@@ -83,7 +84,7 @@ export function sliceGeometry(input,plane){
   if(triArea<=EPS)continue;
   cap.push(...capCenter.toArray(),...a.toArray(),...b.toArray());
  }
- if(cap.length<9){if(src!==input)src.dispose();return null;}
+ if(cap.length<9){if(src!==input)src.dispose();return fail('cap triangulation produced no valid faces');}
  const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a,surface.length/3);};
  const out={positive:make(pos,true),negative:make(neg,false),center,normal:n};if(src!==input)src.dispose();return out;
 }
