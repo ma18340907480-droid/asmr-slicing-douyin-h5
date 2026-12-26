@@ -448,9 +448,11 @@ test('second simultaneous touch cannot steal or finish the active cutting pointe
       { id: 22, x: endX, y: y + 8 }
     ]
   });
+  // CDP touchEnd lists the points being RELEASED (not the remaining points),
+  // so releasing the second finger must name id 22, not id 11.
   await cdp.send('Input.dispatchTouchEvent', {
     type: 'touchEnd',
-    touchPoints: [{ id: 11, x: startX, y }]
+    touchPoints: [{ id: 22, x: endX, y: y + 8 }]
   });
 
   await expect(page.locator('#progressText')).toHaveText('0 / 3');
@@ -471,7 +473,7 @@ test('second simultaneous touch cannot steal or finish the active cutting pointe
   });
   await cdp.send('Input.dispatchTouchEvent', {
     type: 'touchEnd',
-    touchPoints: []
+    touchPoints: [{ id: 11, x: endX, y }]
   });
   await expect(page.locator('#progressText')).toHaveText('1 / 3', { timeout: 5000 });
   await cdp.detach();
@@ -511,4 +513,21 @@ test('backgrounding suspends audio and cancels an active swipe; foreground resum
   await expect.poll(() => page.evaluate(() => window.__audioProbe.resumes)).toBeGreaterThan(before.resumes);
   await page.mouse.up();
   await expect(page.locator('#progressText')).toHaveText('0 / 3');
+});
+
+test('primary pointer cancel clears swipe and stops audio', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  const rect = await canvas.boundingBox();
+  const x = rect.x + rect.width / 2 - 60;
+  const y = rect.y + rect.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 31, x, y }] });
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.starts)).toBeGreaterThan(0);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.stops)).toBeGreaterThan(0);
+  await expect(page.locator('#progressText')).toHaveText('0 / 3');
+  await cdp.detach();
 });
