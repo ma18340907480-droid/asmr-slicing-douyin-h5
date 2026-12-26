@@ -330,6 +330,45 @@ function animate() {
       }
     }
   }
+  // Lightweight sphere contacts between fragments. This is a broad-phase approximation,
+  // intentionally bounded to the small number of pieces in a level.
+  const fragments = cuttable.children.filter(piece => piece.userData.cuttable);
+  const bounds = fragments.map(piece => {
+    piece.updateMatrixWorld(true);
+    const sphere = piece.geometry.boundingSphere || (piece.geometry.computeBoundingSphere(), piece.geometry.boundingSphere);
+    return {
+      piece,
+      center: sphere.center.clone().applyMatrix4(piece.matrixWorld),
+      radius: sphere.radius * Math.max(piece.scale.x, piece.scale.y, piece.scale.z)
+    };
+  });
+  for (let i = 0; i < bounds.length; i++) {
+    for (let j = i + 1; j < bounds.length; j++) {
+      const a = bounds[i], b = bounds[j];
+      const delta = b.center.clone().sub(a.center);
+      const distanceSq = delta.lengthSq();
+      const minDistance = a.radius + b.radius;
+      if (distanceSq >= minDistance * minDistance) continue;
+      const distance = Math.sqrt(Math.max(distanceSq, 1e-8));
+      const normal = distanceSq > 1e-8 ? delta.multiplyScalar(1 / distance) : new THREE.Vector3(1, 0, 0);
+      const penetration = minDistance - distance;
+      // Split positional correction to avoid fragments remaining interpenetrated.
+      a.piece.position.addScaledVector(normal, -penetration * .5);
+      b.piece.position.addScaledVector(normal, penetration * .5);
+      const va = a.piece.userData.velocity || (a.piece.userData.velocity = new THREE.Vector3());
+      const vb = b.piece.userData.velocity || (b.piece.userData.velocity = new THREE.Vector3());
+      const relativeNormalSpeed = vb.clone().sub(va).dot(normal);
+      if (relativeNormalSpeed < 0) {
+        const invMassA = 1 / Math.max(.08, a.radius * a.radius * a.radius);
+        const invMassB = 1 / Math.max(.08, b.radius * b.radius * b.radius);
+        const impulse = -(1 + .22) * relativeNormalSpeed / (invMassA + invMassB);
+        va.addScaledVector(normal, -impulse * invMassA);
+        vb.addScaledVector(normal, impulse * invMassB);
+        a.piece.userData.bounces = (a.piece.userData.bounces || 0) + 1;
+        b.piece.userData.bounces = (b.piece.userData.bounces || 0) + 1;
+      }
+    }
+  }
   renderer.render(scene, camera);
 }
 animate();

@@ -35,3 +35,12 @@ test('jelly fragments receive a bounded squash-and-rebound pulse', () => {
   assert.match(source, /jellyPulseAge/);
   assert.match(source, /base\.y \* \(1 - squash \* \.17\)/);
 });
+
+
+test('fragment contacts resolve sphere overlap and apply a damped collision impulse', () => {
+  assert.match(source, /const fragments = cuttable\.children\.filter\(piece => piece\.userData\.cuttable\)/);
+  assert.match(source, /const penetration = minDistance - distance/);
+  assert.match(source, /a\.piece\.position\.addScaledVector\(normal, -penetration \* \.5\)/);
+  assert.match(source, /const relativeNormalSpeed = vb\.clone\(\)\.sub\(va\)\.dot\(normal\)/);
+  assert.match(source, /\(1 \+ \.22\) \* relativeNormalSpeed/);
+});
