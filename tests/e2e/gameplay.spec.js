@@ -368,7 +368,19 @@ test('10-minute sustained WebGL session stays responsive with bounded GPU resour
     if (waitMs) await page.waitForTimeout(waitMs);
   }
 
-  const final = await page.evaluate(() => window.__gameDiagnostics());
+  const final = await page.evaluate(() => ({
+    ...window.__gameDiagnostics(),
+    canvasVisible: !!document.querySelector('#canvasHost canvas') &&
+      document.querySelector('#canvasHost canvas').getBoundingClientRect().width > 0,
+    pageVisible: document.visibilityState === 'visible'
+  }));
+  checkpoints.push({
+    minute: 10,
+    cycles,
+    geometries: final.geometries,
+    textures: final.textures,
+    fragments: final.fragments.length
+  });
   expect(cycles).toBeGreaterThanOrEqual(55);
   expect(checkpoints).toHaveLength(10);
   expect(final.geometries).toBeLessThanOrEqual(baseline.geometries + 1);
@@ -376,6 +388,8 @@ test('10-minute sustained WebGL session stays responsive with bounded GPU resour
   expect(final.fragments).toHaveLength(1);
   expect(final.animationFramePending).toBeTruthy();
   expect(final.disposed).toBeFalsy();
+  expect(final.canvasVisible).toBeTruthy();
+  expect(final.pageVisible).toBeTruthy();
   expect(pageErrors).toEqual([]);
 });
 
