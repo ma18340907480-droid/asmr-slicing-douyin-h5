@@ -211,7 +211,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (p && swipeStart && selected) performCut(swipeStart, p, selected);
   swipeStart = null; swipeAudioLastPoint = null;
 });
-renderer.domElement.addEventListener('pointercancel', () => { dragging = false; stopSwipeAudio(); swipeStart = null; swipeAudioLastPoint = null; active = null; });
+renderer.domElement.addEventListener('pointercancel', cancelActiveSwipe);
 
 function ensureAudio() { if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); } if (audioCtx?.state === 'suspended') audioCtx.resume(); }
 function noiseBuffer(duration) { const length = Math.floor(audioCtx.sampleRate * duration); const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate); const data = buffer.getChannelData(0); for (let i=0;i<length;i++) data[i] = (Math.random()*2-1) * (1-i/length); return buffer; }
@@ -248,6 +248,14 @@ function updateSwipeAudio(distance, elapsed, shape) {
   swipeAudio.gain.gain.setTargetAtTime(Math.min(.043, targetGain), now, .025);
   swipeAudio.filter.frequency.setTargetAtTime(baseFrequency * (1 + speed * .38), now, .035);
 }
+function cancelActiveSwipe() {
+  dragging = false;
+  swipeStart = null;
+  swipeAudioLastPoint = null;
+  swipeAudioLastAt = 0;
+  active = null;
+  stopSwipeAudio();
+}
 function stopSwipeAudio() {
   if (!swipeAudio || !audioCtx) return;
   const activeSwipe = swipeAudio; swipeAudio = null;
@@ -262,7 +270,7 @@ function stopSwipeAudio() {
 function showToast(text) { ui.toast.textContent = text; ui.toast.classList.add('show'); clearTimeout(showToast.timer); showToast.timer = setTimeout(() => ui.toast.classList.remove('show'), 1500); }
 
 ui.sound.addEventListener('click', () => { soundOn = !soundOn; if (!soundOn) stopSwipeAudio(); ui.sound.textContent = soundOn ? '♫' : '♪̸'; ui.sound.style.opacity = soundOn ? '1' : '.55'; if (soundOn) ensureAudio(); });
-ui.reset.addEventListener('click', () => { makeTarget(); showToast('物体已重置'); });
+ui.reset.addEventListener('click', () => { cancelActiveSwipe(); makeTarget(); showToast('物体已重置'); });
 ui.next.addEventListener('click', () => { if (!complete) return; coins += 35; ui.coins.textContent = coins; ui.resultCopy.textContent = `完成 ${currentConfig().label}，获得 35 枚金币` ; ui.modal.classList.remove('hidden'); });
 ui.continue.addEventListener('click', () => { level++; makeTarget(); });
 
@@ -358,4 +366,4 @@ function animate() {
   renderer.render(scene, camera);
 }
 animate();
-window.addEventListener('pagehide', () => { stopSwipeAudio(); resizeObserver.disconnect(); renderer.dispose(); });
+window.addEventListener('pagehide', () => { cancelActiveSwipe(); resizeObserver.disconnect(); renderer.dispose(); if (audioCtx && audioCtx.state !== 'closed') audioCtx.close(); });
