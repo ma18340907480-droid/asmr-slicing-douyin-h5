@@ -36,6 +36,11 @@ function build(values,surfaceVertexCount){
  // tolerance here falsely snaps nearby, off-edge contour points onto long edges,
  // creating overlapping cap faces and non-manifold edge incidence.
  for(const {tri,material} of rawFaces){
+  // Cap triangles already come from a constrained polygon triangulation whose
+  // boundary edges are checked against the contour. Do not run the generic
+  // surface T-junction splitter over caps: nearby shell vertices can lie just
+  // off a cap diagonal and spuriously split a valid narrow cap face.
+  if(material===1){const key=[...tri].sort((a,b)=>a-b).join(':');if(!seen.has(key)){seen.add(key);faces[1].push(...tri);}continue;}
   const boundary=[];let subdivided=false;
   for(let e=0;e<3;e++){
    const ia=tri[e],ib=tri[(e+1)%3],a=new THREE.Vector3(...vertices.slice(ia*3,ia*3+3)),b=new THREE.Vector3(...vertices.slice(ib*3,ib*3+3)),ab=b.clone().sub(a),len2=ab.lengthSq();
