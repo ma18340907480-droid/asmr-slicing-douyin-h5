@@ -150,3 +150,39 @@ test('page exit stops the render loop, releases WebGL, and closes active audio',
   expect(lifecycle.pendingFrames).toBe(0);
   expect(lifecycle.contextLost).toBeTruthy();
 });
+
+
+test('repeated cut-reset cycles remain stable without runtime errors', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+
+  for (let cycle = 0; cycle < 10; cycle++) {
+    const rect = await canvas.boundingBox();
+    expect(rect).not.toBeNull();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(x - 76, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 76, y, { steps: 12 });
+    await page.mouse.up();
+
+    const failure = await canvas.getAttribute('data-slice-failure');
+    await expect(page.locator('#progressText'), `cycle ${cycle + 1} slice failure: ${failure || 'none'}`)
+      .toHaveText('1 / 3', { timeout: 5000 });
+    await page.locator('#resetBtn').click();
+    await expect(page.locator('#progressText')).toHaveText('0 / 3');
+  }
+
+  expect(pageErrors).toEqual([]);
+  const finalState = await page.evaluate(() => ({
+    canvasCount: document.querySelectorAll('#canvasHost canvas').length,
+    webglAlive: !!(document.querySelector('#canvasHost canvas').getContext('webgl2') ||
+      document.querySelector('#canvasHost canvas').getContext('webgl'))
+  }));
+  expect(finalState.canvasCount).toBe(1);
+  expect(finalState.webglAlive).toBeTruthy();
+});
