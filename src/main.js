@@ -44,6 +44,7 @@ const palette = [
 ];
 let level = 0, coins = 120, pieces = 1, soundOn = true, audioCtx = null, active = null, dragging = false, swipeStart = null, lastCutAt = 0, complete = false;
 let idleTime = 0, combo = 0, score = 0, lastSuccessfulCutAt = 0, swipeAudio = null, swipeAudioLastPoint = null, swipeAudioLastAt = 0;
+let disposed = false, animationFrameId = 0;
 
 function materialFor(color, roughness, cap = false) {
   return new THREE.MeshPhysicalMaterial({ color, roughness: cap ? Math.min(.95, roughness + .08) : roughness, metalness: 0.02, clearcoat: cap ? 0.03 : .22, clearcoatRoughness: .32, side: THREE.DoubleSide });
@@ -280,7 +281,8 @@ makeTarget();
 
 const clock = new THREE.Clock();
 function animate() {
-  requestAnimationFrame(animate);
+  if (disposed) return;
+  animationFrameId = requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), .033); idleTime += dt;
   for (const piece of cuttable.children) {
     if (!piece.userData.cuttable) continue;
@@ -366,4 +368,26 @@ function animate() {
   renderer.render(scene, camera);
 }
 animate();
-window.addEventListener('pagehide', () => { cancelActiveSwipe(); resizeObserver.disconnect(); renderer.dispose(); if (audioCtx && audioCtx.state !== 'closed') audioCtx.close(); });
+function disposeRuntime() {
+  if (disposed) return;
+  disposed = true;
+  if (animationFrameId) cancelAnimationFrame(animationFrameId);
+  cancelActiveSwipe();
+  resizeObserver.disconnect();
+
+  // Dispose every GPU-backed resource once. Fragment meshes may share a surface material.
+  const geometries = new Set();
+  const materials = new Set();
+  scene.traverse(object => {
+    if (object.geometry) geometries.add(object.geometry);
+    if (Array.isArray(object.material)) object.material.forEach(material => materials.add(material));
+    else if (object.material) materials.add(object.material);
+  });
+  geometries.forEach(geometry => geometry.dispose());
+  materials.forEach(material => material.dispose());
+  renderer.renderLists.dispose();
+  renderer.dispose();
+  renderer.forceContextLoss();
+  if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
+}
+window.addEventListener('pagehide', disposeRuntime, { once: true });
