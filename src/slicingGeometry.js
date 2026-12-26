@@ -21,7 +21,9 @@ function build(values,surfaceVertexCount){
   if(new Set(tri).size!==3)continue;
   const a=new THREE.Vector3(...vertices.slice(tri[0]*3,tri[0]*3+3)),b=new THREE.Vector3(...vertices.slice(tri[1]*3,tri[1]*3+3)),c=new THREE.Vector3(...vertices.slice(tri[2]*3,tri[2]*3+3));
   if(new THREE.Vector3().crossVectors(b.clone().sub(a),c.clone().sub(a)).lengthSq()<1e-24)continue;
-  const rawKey=[...tri].sort((a,b)=>a-b).join(':');\n  if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);\n  rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
+  const rawKey=[...tri].sort((a,b)=>a-b).join(':');
+  if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);
+  rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
  }
  const faces=[[],[]],seen=new Set(),tol2=WELD*WELD,originalVertexCount=vertices.length/3;
  // Conform every triangle edge to all welded vertices lying on that segment.
