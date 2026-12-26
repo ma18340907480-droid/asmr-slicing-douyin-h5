@@ -416,6 +416,16 @@ test('second simultaneous touch cannot steal or finish the active cutting pointe
   const startX = rect.x + rect.width / 2 - 76;
   const endX = rect.x + rect.width / 2 + 76;
   const y = rect.y + rect.height / 2;
+  const pointerEvents = [];
+  await canvas.evaluate(el => {
+    window.__pointerEvents = [];
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+      el.addEventListener(type, event => window.__pointerEvents.push({
+        type: event.type, pointerId: event.pointerId, pointerType: event.pointerType,
+        isPrimary: event.isPrimary, buttons: event.buttons
+      }), true);
+    }
+  });
   const cdp = await page.context().newCDPSession(page);
 
   await cdp.send('Input.dispatchTouchEvent', {
@@ -444,8 +454,16 @@ test('second simultaneous touch cannot steal or finish the active cutting pointe
   });
 
   await expect(page.locator('#progressText')).toHaveText('0 / 3');
-  const stopsAfterIgnoredTouch = await page.evaluate(() => window.__audioProbe.stops);
-  expect(stopsAfterIgnoredTouch).toBe(0);
+  const afterSecondaryTouch = await page.evaluate(() => ({
+    events: window.__pointerEvents,
+    stops: window.__audioProbe.stops
+  }));
+  const firstPointerId = afterSecondaryTouch.events.find(event => event.type === 'pointerdown')?.pointerId;
+  const firstPointerTerminations = afterSecondaryTouch.events.filter(event =>
+    event.pointerId === firstPointerId && ['pointerup', 'pointercancel'].includes(event.type)
+  );
+  expect(firstPointerTerminations, JSON.stringify(afterSecondaryTouch)).toEqual([]);
+  expect(afterSecondaryTouch.stops, JSON.stringify(afterSecondaryTouch)).toBe(0);
 
   await cdp.send('Input.dispatchTouchEvent', {
     type: 'touchMove',
