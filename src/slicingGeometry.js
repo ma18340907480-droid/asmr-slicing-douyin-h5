@@ -2,10 +2,24 @@ import * as THREE from 'three';
 const EPS=1e-7, WELD=1e-4; // tolerance for independently interpolated Float32 clipping vertices
 const key=p=>[p.x,p.y,p.z].map(v=>Math.round(v/WELD)).join(',');
 function build(values,surfaceVertexCount){
- const vertices=[],ids=new Map(),faces=[],seen=new Set();let surfaceIndexCount=0;
+ const vertices=[],buckets=new Map(),faces=[],seen=new Set();let surfaceIndexCount=0;
+ const cell=(x,y,z)=>`${x},${y},${z}`;
+ const vertexId=p=>{
+  const cx=Math.floor(p.x/WELD),cy=Math.floor(p.y/WELD),cz=Math.floor(p.z/WELD),limit=WELD*WELD;
+  let best=-1,bestD=limit;
+  // Search adjacent spatial-hash cells: rounding alone misses close points
+  // whenever they fall on opposite sides of a quantization boundary.
+  for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
+   const ids=buckets.get(cell(cx+x,cy+y,cz+z));if(!ids)continue;
+   for(const id of ids){const dx=p.x-vertices[id*3],dy=p.y-vertices[id*3+1],dz=p.z-vertices[id*3+2],d=dx*dx+dy*dy+dz*dz;if(d<=bestD){best=id;bestD=d;}}
+  }
+  if(best>=0)return best;
+  const id=vertices.length/3;vertices.push(...p.toArray());const k=cell(cx,cy,cz);
+  if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(id);return id;
+ };
  for(let i=0;i<values.length;i+=9){
   const tri=[];
-  for(let j=0;j<9;j+=3){const p=new THREE.Vector3(...values.slice(i+j,i+j+3)),k=key(p);if(!ids.has(k)){ids.set(k,vertices.length/3);vertices.push(...p.toArray());}tri.push(ids.get(k));}
+  for(let j=0;j<9;j+=3){const p=new THREE.Vector3(...values.slice(i+j,i+j+3));tri.push(vertexId(p));}
   if(new Set(tri).size!==3)continue;
   const a=new THREE.Vector3(...vertices.slice(tri[0]*3,tri[0]*3+3)),b=new THREE.Vector3(...vertices.slice(tri[1]*3,tri[1]*3+3)),c=new THREE.Vector3(...vertices.slice(tri[2]*3,tri[2]*3+3));
   if(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).lengthSq()<EPS*EPS)continue;
