@@ -96,7 +96,14 @@ export function sliceGeometry(input,plane,diagnostics=null){
   // They have no surface and must not be interpreted as cut contours. Keep
   // arbitrarily small valid faces; reject only numerically zero-area input.
   if(new THREE.Vector3().crossVectors(v[1].clone().sub(v[0]),v[2].clone().sub(v[0])).lengthSq()<1e-24)continue;
-  const d=v.map(x=>plane.distanceToPoint(x));if(d.some(x=>x>EPS)&&d.some(x=>x< -EPS)){const h=[];for(let e=0;e<3;e++){const j=(e+1)%3;if(d[e]*d[j]<-EPS*EPS)h.push(cross(v[e],v[j],d[e],d[j]));else if(Math.abs(d[e])<=EPS)h.push(v[e].clone());}const u=new Map(h.map(x=>[key(x),x]));if(u.size!==2){if(src!==input)src.dispose();return fail('triangle-plane intersection did not yield exactly two unique points');}const ks=[...u.keys()];for(const [k,x] of u)points.set(k,x);segments.push(ks);}clip(v,d,1,pos);clip(v,d,-1,neg);}
+  const d=v.map(x=>plane.distanceToPoint(x));
+  // The raw triangle/plane intersection list is deliberately not validated
+  // here: it is discarded below. The authoritative cut contour is extracted
+  // from the canonical welded clipped shell, so rejecting a triangle because
+  // a rounded temporary intersection key collapses is both redundant and
+  // incorrect for recursive cuts near existing cut-plane vertices.
+  clip(v,d,1,pos);clip(v,d,-1,neg);
+ }
  // Canonicalize the clipped shell before extracting its rim. The previous
  // order extracted boundary edges from raw clipped triangles, then build()
  // could weld vertices, discard degenerate faces, or remove duplicate faces.
