@@ -36,7 +36,9 @@ function build(values,surfaceVertexCount){
  // tolerance here falsely snaps nearby, off-edge contour points onto long edges,
  // creating overlapping cap faces and non-manifold edge incidence.
  for(const {tri,material} of rawFaces){
-  const boundary=[];let subdivided=false,candidateIds=materialVertexIds[material];
+  // Cap faces are already boundary-conformed when the polygon triangulation is expanded.
+  if(material===1){const key=[...tri].sort((a,b)=>a-b).join(':');if(!seen.has(key)){seen.add(key);faces[1].push(...tri);}continue;}
+  const boundary=[];let subdivided=false,candidateIds=materialVertexIds[0];
   for(let e=0;e<3;e++){
    const ia=tri[e],ib=tri[(e+1)%3],a=new THREE.Vector3(...vertices.slice(ia*3,ia*3+3)),b=new THREE.Vector3(...vertices.slice(ib*3,ib*3+3)),ab=b.clone().sub(a),len2=ab.lengthSq();
    const on=[];
@@ -123,38 +125,60 @@ export function sliceGeometry(input,plane,diagnostics=null){
  const start=adj.keys().next().value,loop=[start];let prev=null,cur=start;for(let i=0;i<=adj.size;i++){const next=[...adj.get(cur)].find(x=>x!==prev);if(!next||next===start)break;if(loop.includes(next)){if(src!==input)src.dispose();return fail('cap boundary revisits a vertex before closing');}loop.push(next);prev=cur;cur=next;}if(loop.length!==adj.size||!adj.get(cur).has(start)){if(src!==input)src.dispose();return fail('cap boundary is not one closed loop');}
  const n=plane.normal.clone().normalize(),ref=Math.abs(n.y)<.9?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0),u=new THREE.Vector3().crossVectors(ref,n).normalize(),vaxis=new THREE.Vector3().crossVectors(n,u).normalize(),p3=loop.map(k=>points.get(k)),center=p3.reduce((a,b)=>a.add(b),new THREE.Vector3()).multiplyScalar(1/p3.length),contour=p3.map(x=>new THREE.Vector2(x.clone().sub(center).dot(u),x.clone().sub(center).dot(vaxis)));
  let area=0;for(let i=0;i<contour.length;i++){const a=contour[i],b=contour[(i+1)%contour.length];area+=a.x*b.y-b.x*a.y;}if(Math.abs(area)<EPS){if(src!==input)src.dispose();return fail('cap contour area below tolerance');}if(area<0){contour.reverse();p3.reverse();}
- // Triangulate the complete contour, including concave polygons. The
- // triangulator returns indices into the original contour, so cap vertices
- // are reused exactly rather than reconstructed from a second polygon.
- const triangles=THREE.ShapeUtils.triangulateShape(contour,[]);
- if(!triangles.length){if(src!==input)src.dispose();return fail('constrained cap triangulation produced no faces');}
- if(diagnostics)diagnostics.capTriangulation={plane:{normal:plane.normal.toArray(),constant:plane.constant},contour:p3.map(x=>x.toArray()),triangles:triangles.map(x=>x.slice())};
- // Require every original rim edge to be present in the triangulation. If a
- // triangulator ever drops a collinear boundary point, reject rather than
- // silently creating a T-junction between shell and cap.
- const capEdgeCounts=new Map();
- for(const tri of triangles)for(let e=0;e<3;e++){
-  const a=tri[e],b=tri[(e+1)%3],edge=a<b?`${a}:${b}`:`${b}:${a}`;
-  capEdgeCounts.set(edge,(capEdgeCounts.get(edge)||0)+1);
- }
- for(let i=0;i<contour.length;i++){
-  const j=(i+1)%contour.length,edge=i<j?`${i}:${j}`:`${j}:${i}`,count=capEdgeCounts.get(edge)||0;
-  if(count!==1){
-   if(diagnostics){diagnostics.capBoundary={edge:[i,j],incidence:count,vertices:[p3[i].toArray(),p3[j].toArray()],contour:p3.map(x=>x.toArray())};}
-   if(src!==input)src.dispose();
-   return fail(count===0?'cap triangulation omitted a boundary edge':'cap triangulation used a boundary edge more than once');
+ // Remove numerically collinear contour vertices before triangulation. Earcut can
+ // emit zero-area ears for long straight runs (common on subdivided box faces).
+ // Their omitted boundary points are restored by splitting the adjacent cap
+ // triangle edges below, so the shell/cap rim remains exactly conforming.
+ const contourIds=Array.from({length:contour.length},(_,i)=>i);
+ let simplified=true;
+ while(simplified&&contourIds.length>3){
+  simplified=false;
+  for(let k=0;k<contourIds.length;k++){
+   const prev=contourIds[(k+contourIds.length-1)%contourIds.length],cur=contourIds[k],next=contourIds[(k+1)%contourIds.length];
+   const ab=contour[cur].clone().sub(contour[prev]),bc=contour[next].clone().sub(contour[cur]),ac=contour[next].clone().sub(contour[prev]);
+   const cross=ab.x*bc.y-ab.y*bc.x,scale=Math.max(ab.lengthSq(),bc.lengthSq(),ac.lengthSq());
+   if(scale>0&&Math.abs(cross)<=1e-8*scale){contourIds.splice(k,1);simplified=true;break;}
   }
  }
+ const simpleContour=contourIds.map(i=>contour[i]),simpleTriangles=THREE.ShapeUtils.triangulateShape(simpleContour,[]);
+ if(!simpleTriangles.length){if(src!==input)src.dispose();return fail('constrained cap triangulation produced no faces');}
+ const edgeKey=(a,b)=>a<b?`${a}:${b}`:`${b}:${a}`,boundaryChains=new Map(),boundaryKeys=new Set();
+ for(let i=0;i<contourIds.length;i++){
+  const a=contourIds[i],b=contourIds[(i+1)%contourIds.length],chain=[a];let j=(a+1)%contour.length;
+  while(j!==b){chain.push(j);j=(j+1)%contour.length;}
+  chain.push(b);const key=edgeKey(a,b);boundaryChains.set(key,chain);boundaryKeys.add(edgeKey(i,(i+1)%contourIds.length));
+ }
+ // Validate the simplified polygon triangulation before expanding its boundary.
+ const capEdgeCounts=new Map();
+ for(const tri of simpleTriangles)for(let e=0;e<3;e++){
+  const key=edgeKey(tri[e],tri[(e+1)%3]);capEdgeCounts.set(key,(capEdgeCounts.get(key)||0)+1);
+ }
+ for(let i=0;i<contourIds.length;i++){
+  const key=edgeKey(i,(i+1)%contourIds.length),count=capEdgeCounts.get(key)||0;
+  if(count!==1){if(src!==input)src.dispose();return fail(count===0?'cap triangulation omitted a simplified boundary edge':'cap triangulation used a simplified boundary edge more than once');}
+ }
+ for(const [key,count] of capEdgeCounts)if(!boundaryKeys.has(key)&&count!==2){
+  if(src!==input)src.dispose();return fail('cap triangulation has an invalid internal edge incidence');
+ }
+ if(diagnostics)diagnostics.capTriangulation={plane:{normal:plane.normal.toArray(),constant:plane.constant},contour:p3.map(x=>x.toArray()),contourIds:contourIds.slice(),triangles:simpleTriangles.map(x=>x.map(i=>contourIds[i]))};
  const cap=[];
- for(const tri of triangles){
-  const a=p3[tri[0]],b=p3[tri[1]],c=p3[tri[2]];
-  const ab2=contour[tri[1]].clone().sub(contour[tri[0]]),ac2=contour[tri[2]].clone().sub(contour[tri[0]]),bc2=contour[tri[2]].clone().sub(contour[tri[1]]);
-  const signed=ab2.x*ac2.y-ab2.y*ac2.x,maxEdgeSq=Math.max(ab2.lengthSq(),ac2.lengthSq(),bc2.lengthSq());
-  // Reject numerically collinear cap ears relative to their own edge scale,
-  // while retaining genuinely narrow but well-shaped triangles.
+ for(const simpleTri of simpleTriangles){
+  const tri=simpleTri.map(i=>contourIds[i]);
+  const ab=contour[tri[1]].clone().sub(contour[tri[0]]),ac=contour[tri[2]].clone().sub(contour[tri[0]]),bc=contour[tri[2]].clone().sub(contour[tri[1]]);
+  const signed=ab.x*ac.y-ab.y*ac.x,maxEdgeSq=Math.max(ab.lengthSq(),ac.lengthSq(),bc.lengthSq());
   if(Math.abs(signed)<=1e-8*maxEdgeSq)continue;
-  if(signed>0)cap.push(...a.toArray(),...b.toArray(),...c.toArray());
-  else cap.push(...a.toArray(),...c.toArray(),...b.toArray());
+  const oriented=signed>0?tri:[tri[0],tri[2],tri[1]],expanded=[];
+  for(let e=0;e<3;e++){
+   const a=oriented[e],b=oriented[(e+1)%3],chain=boundaryChains.get(edgeKey(a,b));
+   const ordered=chain?(chain[0]===a?chain:chain.slice().reverse()):[a,b];
+   expanded.push(...ordered.slice(0,-1));
+  }
+  if(expanded.length===3){
+   cap.push(...p3[oriented[0]].toArray(),...p3[oriented[1]].toArray(),...p3[oriented[2]].toArray());
+  }else{
+   const center=p3[oriented[0]].clone().add(p3[oriented[1]]).add(p3[oriented[2]]).multiplyScalar(1/3);
+   for(let i=0;i<expanded.length;i++)cap.push(...center.toArray(),...p3[expanded[i]].toArray(),...p3[expanded[(i+1)%expanded.length]].toArray());
+  }
  }
  if(cap.length<9){if(src!==input)src.dispose();return fail('cap triangulation produced no valid faces');}
  const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a,surface.length/3);};
