@@ -34,7 +34,10 @@ function build(values,surfaceVertexCount,capBoundaryValues=[]){
  for(const {tri,material} of rawFaces)for(let e=0;e<3;e++){const a=tri[e],b=tri[(e+1)%3],key=a<b?`${a}:${b}`:`${b}:${a}`;rawEdgeCounts[material].set(key,(rawEdgeCounts[material].get(key)||0)+1);}
  // Keep every rim vertex available to cap-edge conformity, even when its
  // only Earcut triangle was a numerically collinear ear filtered below.
- for(let i=0;i<capBoundaryValues.length;i+=3){const id=vertexId(new THREE.Vector3(capBoundaryValues[i],capBoundaryValues[i+1],capBoundaryValues[i+2]));materialVertexIds[1].add(id);}
+ // The exact cut-rim vertices are shared by both materials. Make them
+  // candidates for edge conformity on both sides so shell and cap receive
+  // identical boundary subdivisions, without considering off-plane vertices.
+  for(let i=0;i<capBoundaryValues.length;i+=3){const id=vertexId(new THREE.Vector3(capBoundaryValues[i],capBoundaryValues[i+1],capBoundaryValues[i+2]));materialVertexIds[0].add(id);materialVertexIds[1].add(id);}
  // Conform only raw boundary edges to numerically incident vertices.
  // WELD is reserved for vertex identity; internal edges are already shared and
  // must not be split by nearby contour points.
