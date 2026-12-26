@@ -13,6 +13,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     ...devices['iPhone 13'],
+    browserName: 'chromium',
     launchOptions: {
       args: [
         '--enable-webgl',
