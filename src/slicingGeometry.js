@@ -30,13 +30,13 @@ function build(values,surfaceVertexCount,capBoundaryValues=[]){
   if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);
   const material=i<surfaceVertexCount*3?0:1;for(const id of tri)materialVertexIds[material].add(id);rawFaces.push({tri,material});
  }
- const faces=[[],[]],seen=new Set(),edgeTol=EPS*4,tol2=edgeTol*edgeTol;
+ const faces=[[],[]],seen=new Set(),edgeTol=1e-8,tol2=edgeTol*edgeTol;
  // Keep every rim vertex available to cap-edge conformity, even when its
  // only Earcut triangle was a numerically collinear ear filtered below.
  for(let i=0;i<capBoundaryValues.length;i+=3){const id=vertexId(new THREE.Vector3(capBoundaryValues[i],capBoundaryValues[i+1],capBoundaryValues[i+2]));materialVertexIds[1].add(id);}
  // Conform triangle edges only to vertices that are numerically on the segment.
- // WELD is intentionally reserved for vertex identity: using it as a distance
- // tolerance here falsely snaps nearby, off-edge contour points onto long edges,
+ // WELD is reserved for vertex identity; the much tighter edge tolerance avoids
+ // snapping near-collinear but genuinely off-edge contour points onto diagonals,
  // creating overlapping cap faces and non-manifold edge incidence.
  for(const {tri,material} of rawFaces){
   const boundary=[];let subdivided=false,candidateIds=materialVertexIds[material];
