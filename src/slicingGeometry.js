@@ -22,7 +22,8 @@ function build(values,surfaceVertexCount){
   for(let j=0;j<9;j+=3){const p=new THREE.Vector3(...values.slice(i+j,i+j+3));tri.push(vertexId(p));}
   if(new Set(tri).size!==3)continue;
   const a=new THREE.Vector3(...vertices.slice(tri[0]*3,tri[0]*3+3)),b=new THREE.Vector3(...vertices.slice(tri[1]*3,tri[1]*3+3)),c=new THREE.Vector3(...vertices.slice(tri[2]*3,tri[2]*3+3));
-  if(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).lengthSq()<EPS*EPS)continue;
+  // Keep small but valid surface triangles: dropping them opens tiny holes along the cut rim.
+  if(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).lengthSq()<1e-24)continue;
   const f=[...tri].sort((x,y)=>x-y).join(':');if(seen.has(f))continue;seen.add(f);faces.push(...tri);if(i<surfaceVertexCount*3)surfaceIndexCount+=3;
  }
  const used=[...new Set(faces)],remap=new Map(used.map((v,i)=>[v,i])),pos=[];for(const id of used)pos.push(...vertices.slice(id*3,id*3+3));
