@@ -23,7 +23,7 @@ function build(values,surfaceVertexCount){
   if(new THREE.Vector3().crossVectors(b.clone().sub(a),c.clone().sub(a)).lengthSq()<1e-24)continue;
   rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
  }
- const faces=[[],[]],seen=new Set(),tol2=WELD*WELD;
+ const faces=[[],[]],seen=new Set(),tol2=WELD*WELD,originalVertexCount=vertices.length/3;
  // Conform every triangle edge to all welded vertices lying on that segment.
  // This removes T-junctions where one clipped triangle has an extra vertex
  // on a shared edge but its neighbour still represents that edge as one span.
@@ -32,7 +32,7 @@ function build(values,surfaceVertexCount){
   for(let e=0;e<3;e++){
    const ia=tri[e],ib=tri[(e+1)%3],a=new THREE.Vector3(...vertices.slice(ia*3,ia*3+3)),b=new THREE.Vector3(...vertices.slice(ib*3,ib*3+3)),ab=b.clone().sub(a),len2=ab.lengthSq();
    const on=[];
-   for(let id=0;id<vertices.length/3;id++){
+   for(let id=0;id<originalVertexCount;id++){
     if(id===ia||id===ib)continue;
     const q=new THREE.Vector3(...vertices.slice(id*3,id*3+3)),t=q.clone().sub(a).dot(ab)/len2;
     if(t<=WELD/Math.sqrt(len2)||t>=1-WELD/Math.sqrt(len2))continue;
