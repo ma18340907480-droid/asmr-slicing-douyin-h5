@@ -66,7 +66,8 @@ test('real pointer swipe cuts a fragment and starts/stops continuous swipe audio
   expect(audioDuringSwipe.state.starts).toBeGreaterThan(0);
 
   await page.mouse.up();
-  await expect(page.locator('#progressText')).toHaveText('1 / 3', { timeout: 5000 });
+  const sliceFailure = await canvas.getAttribute('data-slice-failure');
+  await expect(page.locator('#progressText'), `slice failure: ${sliceFailure || 'none'}`).toHaveText('1 / 3', { timeout: 5000 });
   await expect(page.locator('#toast')).toContainText('切开');
   await expect.poll(() => page.evaluate(() => window.__audioProbe.stops)).toBeGreaterThan(0);
   expect(pageErrors).toEqual([]);
@@ -82,7 +83,8 @@ test('reset restores the initial level state after a completed cut', async ({ pa
   await page.mouse.down();
   await page.mouse.move(x + 76, y, { steps: 10 });
   await page.mouse.up();
-  await expect(page.locator('#progressText')).toHaveText('1 / 3', { timeout: 5000 });
+  const sliceFailure = await canvas.getAttribute('data-slice-failure');
+  await expect(page.locator('#progressText'), `slice failure: ${sliceFailure || 'none'}`).toHaveText('1 / 3', { timeout: 5000 });
   await page.locator('#resetBtn').click();
   await expect(page.locator('#progressText')).toHaveText('0 / 3');
   await expect(page.locator('#levelLabel')).toHaveText('LEVEL 01');
