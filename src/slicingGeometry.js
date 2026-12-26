@@ -128,6 +128,7 @@ export function sliceGeometry(input,plane,diagnostics=null){
  // are reused exactly rather than reconstructed from a second polygon.
  const triangles=THREE.ShapeUtils.triangulateShape(contour,[]);
  if(!triangles.length){if(src!==input)src.dispose();return fail('constrained cap triangulation produced no faces');}
+ if(diagnostics)diagnostics.capTriangulation={plane:{normal:plane.normal.toArray(),constant:plane.constant},contour:p3.map(x=>x.toArray()),triangles:triangles.map(x=>x.slice())};
  // Require every original rim edge to be present in the triangulation. If a
  // triangulator ever drops a collinear boundary point, reject rather than
  // silently creating a T-junction between shell and cap.

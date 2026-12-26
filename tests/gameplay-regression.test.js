@@ -62,10 +62,10 @@ test('geometry splitter: recursive cuts retain closed edge topology',()=>{const 
 test('geometry stress: 24 deterministic orientations and recursive cuts stay watertight',()=>{
  let seed=0x5eed1234;
  const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/0x100000000;};
- const assertClosed=(g,label)=>{
+ const assertClosed=(g,label,diag=null)=>{
   assert.ok(g,label+' geometry missing');
   const bad=edgeCounts(g).filter(([,count])=>count!==2);
-  assert.equal(bad.length,0,label+' has non-manifold edges: '+JSON.stringify(edgeAudit(g).slice(0,6)));
+  assert.equal(bad.length,0,label+' has non-manifold edges: '+JSON.stringify(edgeAudit(g).slice(0,6))+' cap='+JSON.stringify(diag?.capTriangulation));
   const p=g.attributes.position,ix=g.index.array;
   for(let i=0;i<ix.length;i+=3){
    const a=new THREE.Vector3(p.getX(ix[i]),p.getY(ix[i]),p.getZ(ix[i]));
@@ -91,8 +91,8 @@ test('geometry stress: 24 deterministic orientations and recursive cuts stay wat
   successfulCuts++;
   const second=sliceGeometry(first.positive,new THREE.Plane(normal(),(rand()-.5)*.12));
   assert.ok(second,'scenario '+scenario+' recursive cut rejected');
-  assertClosed(second.positive,'scenario '+scenario+' recursive positive');
-  assertClosed(second.negative,'scenario '+scenario+' recursive negative');
+  assertClosed(second.positive,'scenario '+scenario+' recursive positive',secondDiagnostic);
+  assertClosed(second.negative,'scenario '+scenario+' recursive negative',secondDiagnostic);
   const split=volume(second.positive)+volume(second.negative);
   assert.ok(Math.abs(split-volume(first.positive))/volume(first.positive)<.025,'scenario '+scenario+' recursive volume drift');
   successfulCuts++;
@@ -116,10 +116,10 @@ test('geometry stress: box, cylinder and cone remain watertight through recursiv
   [new THREE.Vector3(-.28,1,.19),-.06],
   [new THREE.Vector3(.22,-.19,1),.08]
  ];
- const assertClosed=(g,label)=>{
+ const assertClosed=(g,label,diag=null)=>{
   assert.ok(g,label+' was rejected');
   const bad=edgeCounts(g).filter(([,count])=>count!==2);
-  assert.equal(bad.length,0,label+' open/non-manifold edges: '+JSON.stringify(edgeAudit(g).slice(0,8)));
+  assert.equal(bad.length,0,label+' open/non-manifold edges: '+JSON.stringify(edgeAudit(g).slice(0,8))+' cap='+JSON.stringify(diag?.capTriangulation));
   const p=g.attributes.position,ix=g.index.array;
   for(let i=0;i<ix.length;i+=3){
    const a=new THREE.Vector3(p.getX(ix[i]),p.getY(ix[i]),p.getZ(ix[i]));
@@ -139,8 +139,8 @@ test('geometry stress: box, cylinder and cone remain watertight through recursiv
    assert.ok(Math.abs(splitVolume-originalVolume)/originalVolume<.025,shape+' case '+i+' volume drift');
    const recursiveDiagnostic={}; const second=sliceGeometry(first.positive,new THREE.Plane(new THREE.Vector3(.29,.71,.41).normalize(),-.035),recursiveDiagnostic);
    assert.ok(second,shape+' case '+i+' recursive cut rejected: '+(recursiveDiagnostic.reason||'unknown'));
-   assertClosed(second?.positive,shape+' case '+i+' recursive positive');
-   assertClosed(second?.negative,shape+' case '+i+' recursive negative');
+   assertClosed(second?.positive,shape+' case '+i+' recursive positive',recursiveDiagnostic);
+   assertClosed(second?.negative,shape+' case '+i+' recursive negative',recursiveDiagnostic);
    const recursiveVolume=volume(second.positive)+volume(second.negative);
    assert.ok(Math.abs(recursiveVolume-volume(first.positive))/volume(first.positive)<.03,shape+' case '+i+' recursive volume drift');
    cuts+=2;
