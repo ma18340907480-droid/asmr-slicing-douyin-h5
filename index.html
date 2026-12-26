@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#10131d" />
+  <meta name="description" content="ASMR Slicing - a satisfying 3D slicing game" />
+  <title>ASMR Slicing · 解压切割</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <main id="game">
+    <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">✦</span><div><strong>SLICE LAB</strong><small>ASMR CUTTING STUDIO</small></div></div>
+      <div class="top-actions"><div class="coin"><span>◆</span><b id="coins">120</b></div><button id="soundBtn" class="icon-btn" aria-label="声音开关">♫</button></div>
+    </header>
+    <section class="hud">
+      <div class="level-pill"><span class="live-dot"></span><span id="levelLabel">LEVEL 01</span></div>
+      <div class="objective"><small>本关目标</small><strong id="objective">切成 3 块</strong></div>
+      <div class="progress-wrap"><div class="progress-track"><i id="progress"></i></div><small id="progressText">0 / 3</small></div>
+    </section>
+    <section id="stage" aria-label="3D切割区域">
+      <div class="stage-hint" id="hint"><span class="hint-icon">↗</span><span>手指划过物体，开始切割</span></div>
+      <div class="stage-label"><span class="label-line"></span><span id="materialLabel">KINETIC SAND · PEACH</span><span class="label-line"></span></div>
+      <div id="canvasHost"></div>
+      <div class="slice-flash" id="sliceFlash"></div>
+    </section>
+    <footer class="bottom-panel">
+      <div class="tool-row">
+        <div class="tool-info"><span class="tool-icon">🔪</span><div><b id="knifeName">CLASSIC KNIFE</b><small>轻滑 · 连续切割</small></div></div>
+        <button id="resetBtn" class="soft-btn">↻ 重置物体</button>
+      </div>
+      <div class="action-row">
+        <button id="nextBtn" class="primary-btn" disabled><span>完成本关</span><b>→</b></button>
+      </div>
+      <div class="bottom-note">BEST EXPERIENCED WITH SOUND ON · 请开启声音体验</div>
+    </footer>
+    <div id="resultModal" class="modal hidden">
+      <div class="result-card"><div class="result-spark">✦</div><small>LEVEL COMPLETE</small><h2>切得漂亮！</h2><p id="resultCopy">完美完成本次切割挑战</p><div class="reward">◆ <b>+35</b> <span>金币奖励</span></div><button id="continueBtn" class="primary-btn"><span>下一关</span><b>→</b></button></div>
+    </div>
+    <div id="toast" class="toast"></div>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
