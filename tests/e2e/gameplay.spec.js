@@ -90,3 +90,21 @@ test('reset restores the initial level state after a completed cut', async ({ pa
   await expect(page.locator('#progressText')).toHaveText('0 / 3');
   await expect(page.locator('#levelLabel')).toHaveText('LEVEL 01');
 });
+
+test('reset cancels an in-progress swipe and stops its continuous audio', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  const rect = await canvas.boundingBox();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.starts)).toBeGreaterThan(0);
+  await page.locator('#resetBtn').evaluate(button => button.click());
+  await expect.poll(() => page.evaluate(() => window.__audioProbe.stops)).toBeGreaterThan(0);
+  await page.mouse.up();
+  await expect(page.locator('#progressText')).toHaveText('0 / 3');
+  await expect(page.locator('#toast')).toContainText('物体已重置');
+});
