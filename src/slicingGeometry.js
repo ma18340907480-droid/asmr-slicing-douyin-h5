@@ -33,6 +33,21 @@ export function sliceGeometry(input,plane){
  const cross=(a,b,da,db)=>a.clone().lerp(b,THREE.MathUtils.clamp(da/(da-db),0,1));
  const clip=(v,d,sign,out)=>{const q=[];for(let i=0;i<3;i++){const j=(i+1)%3,A=d[i]*sign,B=d[j]*sign,ia=A>=-EPS,ib=B>=-EPS;if(ia&&ib)q.push(v[j].clone());else if(ia&&!ib)q.push(cross(v[i],v[j],d[i],d[j]));else if(!ia&&ib)q.push(cross(v[i],v[j],d[i],d[j]),v[j].clone());}const a=[];for(const x of q)if(!a.length||x.distanceToSquared(a.at(-1))>EPS*EPS)a.push(x);if(a.length>1&&a[0].distanceToSquared(a.at(-1))<EPS*EPS)a.pop();for(let i=1;i+1<a.length;i++)out.push(...a[0].toArray(),...a[i].toArray(),...a[i+1].toArray());};
  for(let i=0;i<p.count;i+=3){const v=[0,1,2].map(k=>new THREE.Vector3(p.getX(i+k),p.getY(i+k),p.getZ(i+k))),d=v.map(x=>plane.distanceToPoint(x));if(d.some(x=>x>EPS)&&d.some(x=>x< -EPS)){const h=[];for(let e=0;e<3;e++){const j=(e+1)%3;if(d[e]*d[j]<-EPS*EPS)h.push(cross(v[e],v[j],d[e],d[j]));else if(Math.abs(d[e])<=EPS)h.push(v[e].clone());}const u=new Map(h.map(x=>[key(x),x]));if(u.size!==2){if(src!==input)src.dispose();return null;}const ks=[...u.keys()];for(const [k,x] of u)points.set(k,x);segments.push(ks);}clip(v,d,1,pos);clip(v,d,-1,neg);}
+ // Derive the cap contour from the actual clipped surface boundary, not a
+ // second, independently reconstructed set of triangle-plane intersections.
+ // This guarantees cap edges reuse the same Float32 coordinates as the shell.
+ segments.length=0;points.clear();
+ const boundary=new Set();
+ for(let i=0;i<pos.length;i+=9){
+  const tri=[0,1,2].map(k=>new THREE.Vector3(pos[i+k*3],pos[i+k*3+1],pos[i+k*3+2]));
+  for(let e=0;e<3;e++){
+   const a=tri[e],b=tri[(e+1)%3];
+   if(Math.abs(plane.distanceToPoint(a))>EPS*4||Math.abs(plane.distanceToPoint(b))>EPS*4||a.distanceToSquared(b)<=EPS*EPS)continue;
+   const ka=key(a),kb=key(b),edge=ka<kb?ka+'|'+kb:kb+'|'+ka;
+   if(boundary.has(edge))continue;
+   boundary.add(edge);points.set(ka,a);points.set(kb,b);segments.push([ka,kb]);
+  }
+ }
  if(pos.length<9||neg.length<9||segments.length<3){if(src!==input)src.dispose();return null;}
  const adj=new Map();for(const [a,b] of segments){if(!adj.has(a))adj.set(a,new Set());if(!adj.has(b))adj.set(b,new Set());adj.get(a).add(b);adj.get(b).add(a);}if([...adj.values()].some(x=>x.size!==2)){if(src!==input)src.dispose();return null;}
  const start=adj.keys().next().value,loop=[start];let prev=null,cur=start;for(let i=0;i<=adj.size;i++){const next=[...adj.get(cur)].find(x=>x!==prev);if(!next||next===start)break;if(loop.includes(next)){if(src!==input)src.dispose();return null;}loop.push(next);prev=cur;cur=next;}if(loop.length!==adj.size||!adj.get(cur).has(start)){if(src!==input)src.dispose();return null;}
