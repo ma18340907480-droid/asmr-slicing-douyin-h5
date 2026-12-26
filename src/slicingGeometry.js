@@ -163,7 +163,8 @@ export function sliceGeometry(input,plane,diagnostics=null){
   // the contour-edge audit, leaving shell/cap T-junctions and non-manifold rims.
   // Reject only numerically zero-area ears; build() handles shared boundary
   // subdivision consistently for surface and cap materials.
-  if(Math.abs(signed)<=2e-5*maxEdgeSq)continue;
+  // Do not discard valid narrow cap ears after the contour-edge audit: doing so removes rim faces and opens the shell. Reject only numerically zero-area triangles.
+  if(Math.abs(signed)<1e-12)continue;
   if(signed>0)cap.push(...a.toArray(),...b.toArray(),...c.toArray());
   else cap.push(...a.toArray(),...c.toArray(),...b.toArray());
  }
