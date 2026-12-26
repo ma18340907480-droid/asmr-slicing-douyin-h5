@@ -96,3 +96,51 @@ test('geometry stress: 24 deterministic orientations and recursive cuts stay wat
  }
  assert.equal(successfulCuts,48,'all 48 deterministic cuts must complete');
 });
+
+
+test('geometry stress: box, cylinder and cone remain watertight through recursive cuts',()=>{
+ const fixtures=[
+  ['box',()=>new THREE.BoxGeometry(1.4,1.2,1.0,4,4,4).toNonIndexed()],
+  ['cylinder',()=>new THREE.CylinderGeometry(.65,.65,1.6,24,4,false).toNonIndexed()],
+  ['cone',()=>new THREE.ConeGeometry(.8,1.6,24,4,false).toNonIndexed()]
+ ];
+ const planes=[
+  [new THREE.Vector3(1,.21,.13),-.07],
+  [new THREE.Vector3(.17,1,.29),.09],
+  [new THREE.Vector3(.31,.23,1),-.11],
+  [new THREE.Vector3(1,-.37,.22),.04],
+  [new THREE.Vector3(-.28,1,.19),-.06],
+  [new THREE.Vector3(.22,-.19,1),.08]
+ ];
+ const assertClosed=(g,label)=>{
+  assert.ok(g,label+' was rejected');
+  const bad=edgeCounts(g).filter(([,count])=>count!==2);
+  assert.equal(bad.length,0,label+' open/non-manifold edges: '+JSON.stringify(bad.slice(0,8)));
+  const p=g.attributes.position,ix=g.index.array;
+  for(let i=0;i<ix.length;i+=3){
+   const a=new THREE.Vector3(p.getX(ix[i]),p.getY(ix[i]),p.getZ(ix[i]));
+   const b=new THREE.Vector3(p.getX(ix[i+1]),p.getY(ix[i+1]),p.getZ(ix[i+1]));
+   const c=new THREE.Vector3(p.getX(ix[i+2]),p.getY(ix[i+2]),p.getZ(ix[i+2]));
+   assert.ok(new THREE.Vector3().crossVectors(b.sub(a),c.sub(a)).length()>1e-12,label+' degenerate face');
+  }
+ };
+ let cuts=0;
+ for(const [shape,make] of fixtures){
+  for(let i=0;i<planes.length;i++){
+   const g=make(),[normal,constant]=planes[i];
+   const first=sliceGeometry(g,new THREE.Plane(normal.clone().normalize(),constant));
+   assertClosed(first?.positive,shape+' case '+i+' positive');
+   assertClosed(first?.negative,shape+' case '+i+' negative');
+   const originalVolume=volume(g),splitVolume=volume(first.positive)+volume(first.negative);
+   assert.ok(Math.abs(splitVolume-originalVolume)/originalVolume<.025,shape+' case '+i+' volume drift');
+   const second=sliceGeometry(first.positive,new THREE.Plane(new THREE.Vector3(.29,.71,.41).normalize(),-.035));
+   assertClosed(second?.positive,shape+' case '+i+' recursive positive');
+   assertClosed(second?.negative,shape+' case '+i+' recursive negative');
+   const recursiveVolume=volume(second.positive)+volume(second.negative);
+   assert.ok(Math.abs(recursiveVolume-volume(first.positive))/volume(first.positive)<.03,shape+' case '+i+' recursive volume drift');
+   cuts+=2;
+   g.dispose();first.positive.dispose();first.negative.dispose();second.positive.dispose();second.negative.dispose();
+  }
+ }
+ assert.equal(cuts,36,'expected 36 successful shape/plane cuts');
+});
