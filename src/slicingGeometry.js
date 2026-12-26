@@ -2,7 +2,7 @@ import * as THREE from 'three';
 const EPS=1e-7, WELD=1e-5; // match Float32 clipping precision and the geometric validation tolerance
 const key=p=>[p.x,p.y,p.z].map(v=>Math.round(v/WELD)).join(',');
 function build(values,surfaceVertexCount){
- const vertices=[],buckets=new Map(),rawFaces=[];
+ const vertices=[],buckets=new Map(),rawFaces=[],rawSeen=new Set();
  const cell=(x,y,z)=>`${x},${y},${z}`;
  const vertexId=p=>{
   const cx=Math.floor(p.x/WELD),cy=Math.floor(p.y/WELD),cz=Math.floor(p.z/WELD),limit=WELD*WELD;
@@ -21,7 +21,7 @@ function build(values,surfaceVertexCount){
   if(new Set(tri).size!==3)continue;
   const a=new THREE.Vector3(...vertices.slice(tri[0]*3,tri[0]*3+3)),b=new THREE.Vector3(...vertices.slice(tri[1]*3,tri[1]*3+3)),c=new THREE.Vector3(...vertices.slice(tri[2]*3,tri[2]*3+3));
   if(new THREE.Vector3().crossVectors(b.clone().sub(a),c.clone().sub(a)).lengthSq()<1e-24)continue;
-  rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
+  const rawKey=[...tri].sort((a,b)=>a-b).join(':');\n  if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);\n  rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
  }
  const faces=[[],[]],seen=new Set(),tol2=WELD*WELD,originalVertexCount=vertices.length/3;
  // Conform every triangle edge to all welded vertices lying on that segment.
