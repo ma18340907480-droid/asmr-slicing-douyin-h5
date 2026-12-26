@@ -7,7 +7,7 @@ const ui = {
   progress: document.querySelector('#progress'), progressText: document.querySelector('#progressText'), material: document.querySelector('#materialLabel'),
   hint: document.querySelector('#hint'), next: document.querySelector('#nextBtn'), reset: document.querySelector('#resetBtn'),
   sound: document.querySelector('#soundBtn'), modal: document.querySelector('#resultModal'), continue: document.querySelector('#continueBtn'),
-  resultCopy: document.querySelector('#resultCopy'), flash: document.querySelector('#sliceFlash'), toast: document.querySelector('#toast')
+  resultCopy: document.querySelector('#resultCopy'), combo: document.querySelector('#comboHud'), score: document.querySelector('#scoreHud'), flash: document.querySelector('#sliceFlash'), toast: document.querySelector('#toast')
 };
 
 const scene = new THREE.Scene();
@@ -41,7 +41,7 @@ const palette = [
   { name: 'FOAM · STRAWBERRY', color: 0xf27f9c, rough: .7, target: 5, label: '切成 5 块', shape: 'foam' }
 ];
 let level = 0, coins = 120, pieces = 1, soundOn = true, audioCtx = null, active = null, dragging = false, swipeStart = null, lastCutAt = 0, complete = false;
-let idleTime = 0;
+let idleTime = 0, combo = 0, score = 0, lastSuccessfulCutAt = 0;
 
 function materialFor(color, roughness, cap = false) {
   return new THREE.MeshPhysicalMaterial({ color, roughness: cap ? Math.min(.95, roughness + .08) : roughness, metalness: 0.02, clearcoat: cap ? 0.03 : .22, clearcoatRoughness: .32, side: THREE.DoubleSide });
@@ -69,7 +69,7 @@ function disposeGroup(group) {
   }
 }
 function makeTarget() {
-  disposeGroup(cuttable); active = null; complete = false; pieces = 1;
+  disposeGroup(cuttable); active = null; complete = false; pieces = 1; combo = 0; lastSuccessfulCutAt = 0; ui.combo.textContent = 'COMBO ×0'; ui.score.textContent = `SCORE ${score}`;
   const cfg = palette[level % palette.length];
   const geo = createShapeGeometry(cfg.shape);
   const mat = materialFor(cfg.color, cfg.rough);
@@ -182,6 +182,10 @@ function performCut(start, end, mesh = active) {
     piece.userData.velocity = new THREE.Vector3((Math.random() - .5) * .34, .12 + Math.random() * .12, (Math.random() - .5) * .18);
     piece.userData.angular = new THREE.Vector3((Math.random() - .5) * .45, (Math.random() - .5) * .55, (Math.random() - .5) * .35);
     piece.userData.bounces = 0;
+    geometry.computeBoundingSphere();
+    piece.userData.baseScale = oldScale.clone();
+    piece.userData.jellyPulse = currentConfig().shape === 'jelly' ? .32 : 0;
+    piece.userData.jellyPulseAge = 0;
     return piece;
   };
   const positive = makePiece(result.positive, 1);
@@ -195,19 +199,25 @@ function performCut(start, end, mesh = active) {
   active = null;
 
   pieces += 1;
+  const now = Date.now();
+  combo = now - lastSuccessfulCutAt <= 1800 ? combo + 1 : 1;
+  lastSuccessfulCutAt = now;
+  score += 100 * combo;
+  ui.combo.textContent = `COMBO ×${combo}`;
+  ui.score.textContent = `SCORE ${score}`;
   const cfg = currentConfig();
   ui.progress.style.width = `${Math.min(100, (pieces - 1) / cfg.target * 100)}%`;
   ui.progressText.textContent = `${pieces - 1} / ${cfg.target}`;
   ui.hint.style.opacity = '0';
   ui.flash.classList.remove('active'); void ui.flash.offsetWidth; ui.flash.classList.add('active');
-  playCutSound(start.distanceTo(end), cfg.shape);
+  playCutSound(start.distanceTo(end), cfg.shape, combo);
   if (pieces >= cfg.target) {
     complete = true;
     ui.next.disabled = false;
     ui.next.querySelector('span').textContent = '领取奖励';
     showToast('目标完成！');
   } else {
-    showToast('切开了！继续切任意碎块');
+    showToast(combo > 1 ? `连击 ×${combo}！` : '切开了！继续切任意碎块');
   }
 }
 function currentConfig() { return palette[level % palette.length]; }
@@ -249,13 +259,13 @@ renderer.domElement.addEventListener('pointercancel', () => { dragging = false; 
 
 function ensureAudio() { if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); } if (audioCtx?.state === 'suspended') audioCtx.resume(); }
 function noiseBuffer(duration) { const length = Math.floor(audioCtx.sampleRate * duration); const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate); const data = buffer.getChannelData(0); for (let i=0;i<length;i++) data[i] = (Math.random()*2-1) * (1-i/length); return buffer; }
-function playCutSound(distance, shape) {
+function playCutSound(distance, shape, comboCount = 1) {
   if (!soundOn) return; ensureAudio(); if (!audioCtx) return;
   const now = audioCtx.currentTime; const speed = THREE.MathUtils.clamp(distance * 2.4, .3, 1.8);
-  const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer(.22); const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = shape === 'jelly' ? 1250 : 2200;
+  const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer(.22); const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = shape === 'jelly' ? 1050 : shape === 'sand' ? 1650 : shape === 'soap' ? 3100 : 2200;
   const gain = audioCtx.createGain(); gain.gain.setValueAtTime(.0001, now); gain.gain.exponentialRampToValueAtTime(.17 * speed, now + .018); gain.gain.exponentialRampToValueAtTime(.0001, now + .2);
   src.connect(filter).connect(gain).connect(audioCtx.destination); src.start(now); src.stop(now + .23);
-  const osc = audioCtx.createOscillator(); const og = audioCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(shape === 'jelly' ? 420 : 180, now); osc.frequency.exponentialRampToValueAtTime(80, now + .12); og.gain.setValueAtTime(.0001, now); og.gain.exponentialRampToValueAtTime(.045, now + .012); og.gain.exponentialRampToValueAtTime(.0001, now + .15); osc.connect(og).connect(audioCtx.destination); osc.start(now); osc.stop(now + .16);
+  const osc = audioCtx.createOscillator(); const og = audioCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(shape === 'jelly' ? 390 : shape === 'soap' ? 260 : 180, now); osc.frequency.exponentialRampToValueAtTime(80, now + .12); og.gain.setValueAtTime(.0001, now); og.gain.exponentialRampToValueAtTime(.045, now + .012); og.gain.exponentialRampToValueAtTime(.0001, now + .15); osc.connect(og).connect(audioCtx.destination); osc.start(now); osc.stop(now + .16);
 }
 function showToast(text) { ui.toast.textContent = text; ui.toast.classList.add('show'); clearTimeout(showToast.timer); showToast.timer = setTimeout(() => ui.toast.classList.remove('show'), 1500); }
 
@@ -278,6 +288,16 @@ function animate() {
       piece.rotation.y += dt * .12;
       piece.rotation.z += (Math.sin(idleTime * .8) * .018 - (piece.rotation.z - .0)) * dt * .15;
     }
+    const pulse = piece.userData.jellyPulse;
+    if (pulse > 0 && piece.userData.baseScale) {
+      piece.userData.jellyPulseAge += dt;
+      const t = Math.min(1, piece.userData.jellyPulseAge / pulse);
+      const envelope = Math.sin(Math.PI * t) * (1 - t * .25);
+      const squash = Math.sin(piece.userData.jellyPulseAge * 28) * envelope;
+      const base = piece.userData.baseScale;
+      piece.scale.set(base.x * (1 + squash * .12), base.y * (1 - squash * .17), base.z * (1 + squash * .12));
+      if (t >= 1) { piece.scale.copy(base); piece.userData.jellyPulse = 0; }
+    }
     const velocity = piece.userData.velocity;
     if (velocity) {
       velocity.y -= 1.05 * dt;
@@ -286,15 +306,25 @@ function animate() {
       piece.rotation.x += angular.x * dt;
       piece.rotation.y += angular.y * dt;
       piece.rotation.z += angular.z * dt;
-      if (piece.position.y < -1.22) {
-        piece.position.y = -1.22;
-        velocity.y *= -.22;
+      piece.updateMatrixWorld(true);
+      const sphere = piece.geometry.boundingSphere || (piece.geometry.computeBoundingSphere(), piece.geometry.boundingSphere);
+      const worldCenter = sphere.center.clone().applyMatrix4(piece.matrixWorld);
+      const worldRadius = sphere.radius * Math.max(piece.scale.x, piece.scale.y, piece.scale.z);
+      const floorY = -1.22;
+      const bottom = worldCenter.y - worldRadius;
+      if (bottom < floorY) {
+        piece.position.y += floorY - bottom;
+        if (Math.abs(velocity.y) > .055) velocity.y *= -.24;
+        else velocity.y = 0;
         velocity.x *= .78;
         velocity.z *= .78;
-        angular.multiplyScalar(.72);
+        angular.multiplyScalar(.68);
         piece.userData.bounces++;
       }
-      if (piece.userData.bounces > 2 && velocity.length() < .12) {
+      velocity.x *= Math.max(0, 1 - dt * 1.15);
+      velocity.z *= Math.max(0, 1 - dt * 1.15);
+      angular.multiplyScalar(Math.max(0, 1 - dt * .85));
+      if (piece.userData.bounces > 2 && velocity.length() < .09) {
         piece.userData.velocity = null;
         piece.userData.angular.set(0, 0, 0);
       }

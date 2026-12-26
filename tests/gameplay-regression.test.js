@@ -17,3 +17,21 @@ test('a cut does not silently respawn an untouched whole target', () => {
 test('old cut-cap materials are disposed when a piece is cut again', () => {
   assert.match(source, /oldMaterials\.slice\(1\)\.forEach\(material => material\.dispose\(\)\)/);
 });
+
+
+test('v0.4 includes combo scoring and material-aware audio', () => {
+  assert.match(source, /lastSuccessfulCutAt/);
+  assert.match(source, /score \+= 100 \* combo/);
+  assert.match(source, /playCutSound\(start\.distanceTo\(end\), cfg\.shape, combo\)/);
+});
+
+test('fragment floor contact uses transformed geometry bounds', () => {
+  assert.match(source, /piece\.geometry\.boundingSphere/);
+  assert.match(source, /worldCenter\.y - worldRadius/);
+  assert.doesNotMatch(source, /if \(piece\.position\.y < -1\.22\)/);
+});
+
+test('jelly fragments receive a bounded squash-and-rebound pulse', () => {
+  assert.match(source, /jellyPulseAge/);
+  assert.match(source, /base\.y \* \(1 - squash \* \.17\)/);
+});

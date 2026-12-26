@@ -1,4 +1,4 @@
-# ASMR Slicing · H5 Prototype v0.2
+# ASMR Slicing · H5 Prototype v0.4
 
 A mobile-first 3D slicing prototype built with Three.js and Vite. The project is an independent implementation and does not include original game assets.
 
@@ -22,7 +22,14 @@ Run source-level regression checks:
 npm test
 ```
 
-## v0.2 changes
+## v0.4 changes
+
+- Added combo streak and score feedback; rapid successful cuts increase the multiplier.
+- Improved fragment floor contact using transformed geometry bounding spheres rather than mesh-origin height, with stronger damping and settling.
+- Jelly fragments receive a short squash-and-rebound deformation after each cut.
+- Cut audio now varies by material and combo intensity.
+
+## v0.2 baseline changes
 
 - A successful cut replaces the selected mesh with two real mesh halves.
 - Both halves remain in the scene and are individually raycast-selectable for subsequent cuts.
@@ -33,7 +40,8 @@ npm test
 ## Current limitations
 
 - The cap builder sorts the intersection contour as one convex loop. It is intended for convex/simple closed meshes; concave meshes, holes and disconnected cut contours need a robust polygon triangulator.
-- The physics is a lightweight custom settling model, not a full rigid-body solver. Pieces do not collide with each other.
+- The physics remains a lightweight custom settling model, not a full rigid-body solver. Bounding-sphere floor contact is approximate; pieces do not collide with each other.
+- Jelly response is a short squash-and-rebound scale deformation, not a volumetric soft-body simulation.
 - Sound is synthesized with Web Audio as a prototype, not recorded studio ASMR.
 - The automated tests are source-level regression checks, not geometric correctness tests or browser/device tests.
 - Douyin mini-site packaging, platform preview, device testing and publication are not yet completed.
