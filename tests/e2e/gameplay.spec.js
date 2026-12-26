@@ -186,3 +186,66 @@ test('repeated cut-reset cycles remain stable without runtime errors', async ({ 
   expect(finalState.canvasCount).toBe(1);
   expect(finalState.webglAlive).toBeTruthy();
 });
+
+
+test('GPU geometry resources plateau across repeated cut-reset cycles', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?test=1');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => page.evaluate(() => typeof window.__gameDiagnostics)).toBe('function');
+  await page.waitForTimeout(250);
+  const baseline = await page.evaluate(() => window.__gameDiagnostics());
+  for (let cycle = 0; cycle < 15; cycle++) {
+    const rect = await canvas.boundingBox();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(x - 76, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 76, y, { steps: 12 });
+    await page.mouse.up();
+    await expect(page.locator('#progressText'), 'resource cycle ' + (cycle + 1)).toHaveText('1 / 3', { timeout: 5000 });
+    await page.locator('#resetBtn').click();
+    await expect(page.locator('#progressText')).toHaveText('0 / 3');
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(250);
+  const final = await page.evaluate(() => window.__gameDiagnostics());
+  expect(final.geometries).toBeLessThanOrEqual(baseline.geometries + 1);
+  expect(final.textures).toBeLessThanOrEqual(baseline.textures);
+  expect(final.fragments).toHaveLength(1);
+  expect(final.disposed).toBeFalsy();
+  expect(pageErrors).toEqual([]);
+});
+
+test('browser fragment physics remains finite, moves, and respects the floor', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?test=1');
+  const canvas = page.locator('#canvasHost canvas');
+  await expect(canvas).toBeVisible();
+  const rect = await canvas.boundingBox();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await page.mouse.move(x - 76, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 76, y, { steps: 12 });
+  await page.mouse.up();
+  await expect(page.locator('#progressText')).toHaveText('1 / 3', { timeout: 5000 });
+  const initial = await page.evaluate(() => window.__gameDiagnostics().fragments);
+  expect(initial).toHaveLength(2);
+  await page.waitForTimeout(350);
+  const moving = await page.evaluate(() => window.__gameDiagnostics().fragments);
+  expect(moving).toHaveLength(2);
+  expect(moving.every(fragment => fragment.position.every(Number.isFinite) && fragment.velocity.every(Number.isFinite))).toBeTruthy();
+  expect(moving.some((fragment, index) => Math.hypot(...fragment.position.map((value, axis) => value - initial[index].position[axis])) > .01)).toBeTruthy();
+  await page.waitForTimeout(2200);
+  const settled = await page.evaluate(() => window.__gameDiagnostics().fragments);
+  expect(settled).toHaveLength(2);
+  expect(settled.every(fragment => fragment.position.every(Number.isFinite) && fragment.velocity.every(Number.isFinite) && Number.isFinite(fragment.bottom))).toBeTruthy();
+  expect(settled.every(fragment => fragment.bottom >= -1.235)).toBeTruthy();
+  expect(pageErrors).toEqual([]);
+});
