@@ -1,4 +1,4 @@
-# ASMR Slicing · H5 Prototype v0.4
+# ASMR Slicing · H5 Prototype v0.5
 
 A mobile-first 3D slicing prototype built with Three.js and Vite. The project is an independent implementation and does not include original game assets.
 
@@ -22,13 +22,14 @@ Run regression checks:
 npm test
 ```
 
-## v0.4 changes
+## v0.5 changes
 
 - Added combo streak and score feedback; rapid successful cuts increase the multiplier.
-- Improved fragment floor contact using transformed geometry bounding spheres rather than mesh-origin height, with stronger damping and settling.
-- Added approximate fragment-to-fragment sphere contacts, positional overlap correction and damped bounce impulses.
+- Replaced fragment sphere-vs-sphere contacts with oriented bounding-box (OBB) separating-axis tests (SAT), reducing false collisions between thin or rotated fragments.
+- Floor contact now uses the fragment's rotated OBB support extent instead of a spherical radius.
+- Settled fragments remain static unless contacted by a moving fragment; collision impulses are mass-weighted using OBB volume estimates.
+- Swipe audio now runs continuously during pointer movement, with gain and filter frequency modulated by swipe speed and material; it fades out on release/cancel. A short cut transient remains as impact feedback.
 - Jelly fragments receive a short squash-and-rebound deformation after each cut.
-- Cut audio varies by material and combo intensity.
 - Added GitHub Actions checks for the Node regression suite and Vite production build.
 
 ## v0.2 baseline changes
@@ -42,15 +43,21 @@ npm test
 ## Current limitations
 
 - The v0.5 splitter welds cut-boundary coordinates, requires one closed degree-2 contour, triangulates the cap with Three.js ShapeUtils ear clipping, removes degenerate/duplicate triangles, and keeps cap normals separate from surface shading. Unsupported, branching, open or multi-loop contours are rejected rather than emitted as broken fragments. This is not a general Boolean kernel: coplanar/near-tangent cuts and complex multi-contour solids still require dedicated validation.
-- The physics is a lightweight custom settling model, not a full rigid-body solver. Floor contact and fragment-to-fragment contact both use bounding spheres; this can create false contacts for irregular fragments. Collision resolution is approximate and does not provide precise mesh contact, friction or stable stacking.
+- The physics remains a lightweight custom settling model, not a full rigid-body solver. OBB contacts are conservative bounds, not exact triangle-mesh contacts; irregular fragments can still have false-positive contacts. There is no full friction model, angular collision impulse, or guaranteed stable stacking.
+- The OBB implementation assumes the cuttable parent hierarchy has no shear (the current game uses an unscaled parent); arbitrary nested non-uniform parent transforms need separate handling.
 - Jelly response is a short squash-and-rebound scale deformation, not a volumetric soft-body simulation.
-- Sound is synthesized with Web Audio as a prototype, not recorded studio ASMR.
+- Sound is synthesized with Web Audio as a prototype, not recorded studio ASMR. Browser/device latency, speaker response and perceived synchronization still require hands-on validation.
 - The automated suite now includes real splitter tests for closed edge incidence, degenerate triangles, volume conservation and recursive cuts, alongside source-level checks. It still does not replace broad material/plane fuzzing or browser/device interaction tests.
 - Douyin mini-site packaging, platform preview, device testing and publication are not yet completed.
 
 ## Verification status
 
-GitHub Actions is configured to run `npm install`, `npm test` and `npm run build` on pushes to `main` and `feat/**`, and on pull requests targeting `main`. A workflow being configured does not mean a run has passed; check the PR's Checks tab for the actual result.
+Latest verified branch head: `a634cb8647f81817421e9986529f5e039925b9da`.
+
+- Push CI run `51925256306`: 15 tests passed, 0 failed; Vite production build succeeded.
+- Pull request CI run `51925263307`: 15 tests passed, 0 failed; Vite production build succeeded.
+- Geometry tests exercise closed edge incidence, degenerate-face absence, volume conservation and recursive cuts for sphere/icosahedron/box/cylinder/cone fixtures. OBB tests exercise separated thin pieces, rotated overlap and floor support.
+- These are Node/Three.js tests and a Vite build. They do not prove browser rendering, touch feel, real-time audio quality, physical-device performance or Douyin runtime compatibility.
 
 ## 入库记录（2026-12-26）
 
