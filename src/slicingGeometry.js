@@ -30,10 +30,11 @@ function build(values,surfaceVertexCount){
   if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);
   rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
  }
- const faces=[[],[]],seen=new Set(),tol2=WELD*WELD,originalVertexCount=vertices.length/3;
- // Conform every triangle edge to all welded vertices lying on that segment.
- // This removes T-junctions where one clipped triangle has an extra vertex
- // on a shared edge but its neighbour still represents that edge as one span.
+ const faces=[[],[]],seen=new Set(),edgeTol=EPS*4,tol2=edgeTol*edgeTol,originalVertexCount=vertices.length/3;
+ // Conform triangle edges only to vertices that are numerically on the segment.
+ // WELD is intentionally reserved for vertex identity: using it as a distance
+ // tolerance here falsely snaps nearby, off-edge contour points onto long edges,
+ // creating overlapping cap faces and non-manifold edge incidence.
  for(const {tri,material} of rawFaces){
   const boundary=[];let subdivided=false;
   for(let e=0;e<3;e++){
@@ -42,7 +43,7 @@ function build(values,surfaceVertexCount){
    for(let id=0;id<originalVertexCount;id++){
     if(id===ia||id===ib)continue;
     const q=new THREE.Vector3(...vertices.slice(id*3,id*3+3)),t=q.clone().sub(a).dot(ab)/len2;
-    if(t<=WELD/Math.sqrt(len2)||t>=1-WELD/Math.sqrt(len2))continue;
+    if(t<=edgeTol/Math.sqrt(len2)||t>=1-edgeTol/Math.sqrt(len2))continue;
     const closest=a.clone().addScaledVector(ab,t);
     if(q.distanceToSquared(closest)<=tol2)on.push({id,t});
    }
@@ -127,7 +128,6 @@ export function sliceGeometry(input,plane,diagnostics=null){
  // are reused exactly rather than reconstructed from a second polygon.
  const triangles=THREE.ShapeUtils.triangulateShape(contour,[]);
  if(!triangles.length){if(src!==input)src.dispose();return fail('constrained cap triangulation produced no faces');}
- if(diagnostics)diagnostics.capTriangulation={contour:p3.map(x=>x.toArray()),triangles:triangles.map(x=>x.slice())};
  // Require every original rim edge to be present in the triangulation. If a
  // triangulator ever drops a collinear boundary point, reject rather than
  // silently creating a T-junction between shell and cap.
