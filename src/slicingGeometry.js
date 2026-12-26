@@ -40,7 +40,7 @@ export function sliceGeometry(input,plane){
     // Only accept points strictly inside this edge. The previous inclusive
     // tolerance admitted points just beyond edge endpoints, duplicating
     // boundary vertices and creating overlapping/non-manifold cap triangles.
-    if(t>1e-7&&t<1-1e-7&&distance<=1e-8*Math.max(1,Math.sqrt(len2)))pts.push({k,t});
+    if(t>1e-7&&t<1-1e-7&&distance<=1e-6*Math.max(1,Math.sqrt(len2)))pts.push({k,t});
    }
    pts.sort((x,y)=>x.t-y.t);
    for(const q of pts)if(!boundary.includes(q.k))boundary.push(q.k);
