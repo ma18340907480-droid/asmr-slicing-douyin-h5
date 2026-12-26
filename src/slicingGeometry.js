@@ -94,6 +94,9 @@ export function sliceGeometry(input,plane,diagnostics=null){
   const id=cleanIndex[i];cleanValues.push(cleanPosition.getX(id),cleanPosition.getY(id),cleanPosition.getZ(id));
  }
  pos.length=0;pos.push(...cleanValues);
+ // Discard the preliminary raw-intersection segments: the authoritative
+ // contour below is rebuilt from the canonical welded shell only.
+ segments.length=0;points.clear();
  // Extract the cut rim using canonical welded vertex IDs, not rounded
  // coordinate strings. Quantized coordinate keys can merge distinct points
  // or split a shared point at cell boundaries, changing the contour graph.
