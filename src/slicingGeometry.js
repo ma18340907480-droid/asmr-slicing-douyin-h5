@@ -205,5 +205,17 @@ export function sliceGeometry(input,plane,diagnostics=null){
  }
  if(cap.length<9){if(src!==input)src.dispose();return fail('cap triangulation produced no valid faces');}
  const make=(surface,rev)=>{const a=surface.slice();for(let i=0;i<cap.length;i+=9){if(rev)a.push(...cap.slice(i,i+3),...cap.slice(i+6,i+9),...cap.slice(i+3,i+6));else a.push(...cap.slice(i,i+9));}return build(a,surface.length/3,p3.flatMap(point=>point.toArray()));};
- const out={positive:make(pos,true),negative:make(neg,false),center,normal:n};if(src!==input)src.dispose();return out;
+ const out={positive:make(pos,true),negative:make(neg,false),center,normal:n};
+ // Preserve a compact post-build topology trace for deterministic CI failures.
+ // This audits the actual Float32/indexed output, not the pre-build Earcut list.
+ if(diagnostics){
+  const audit=g=>{const p=g.attributes.position,ix=g.index.array,edges=new Map(),point=i=>[p.getX(i),p.getY(i),p.getZ(i)].map(x=>Math.round(x/WELD)).join(',');
+   for(let i=0;i<ix.length;i+=3)for(const [a,b] of [[ix[i],ix[i+1]],[ix[i+1],ix[i+2]],[ix[i+2],ix[i]]]){
+    const x=point(a),y=point(b),k=x<y?x+'|'+y:y+'|'+x;edges.set(k,(edges.get(k)||0)+1);
+   }
+   return [...edges].filter(([,count])=>count!==2).slice(0,12);
+  };
+  diagnostics.outputTopology={positive:audit(out.positive),negative:audit(out.negative)};
+ }
+ if(src!==input)src.dispose();return out;
 }
