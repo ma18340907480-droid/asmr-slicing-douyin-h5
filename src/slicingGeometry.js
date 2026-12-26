@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-const EPS=1e-7, WELD=1e-6; // tolerance for independently interpolated Float32 clipping vertices
+const EPS=1e-7, WELD=1e-5; // match Float32 clipping precision and the geometric validation tolerance
 const key=p=>[p.x,p.y,p.z].map(v=>Math.round(v/WELD)).join(',');
 function build(values,surfaceVertexCount){
  const vertices=[],buckets=new Map(),faces=[],seen=new Set();let surfaceIndexCount=0;
