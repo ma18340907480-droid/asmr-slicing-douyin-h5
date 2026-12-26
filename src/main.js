@@ -99,8 +99,16 @@ function performCut(start, end, mesh = active) {
   if (!mesh || complete || Date.now() - lastCutAt < 130) return;
   lastCutAt = Date.now();
   const planeLocal = worldSwipePlane(start, end, mesh); if (!planeLocal) return;
-  const result = sliceGeometry(mesh.geometry, planeLocal, mesh.material, mesh.material);
-  if (!result) { showToast('再划深一点试试'); return; }
+  const sliceDiagnostics = {};
+  const result = sliceGeometry(mesh.geometry, planeLocal, sliceDiagnostics);
+  if (!result) {
+    // Keep a machine-readable rejection reason for browser regression tests;
+    // the player-facing hint remains concise and does not expose internals.
+    renderer.domElement.dataset.sliceFailure = sliceDiagnostics.reason || 'unknown';
+    showToast('再划深一点试试');
+    return;
+  }
+  delete renderer.domElement.dataset.sliceFailure;
 
   const parent = mesh.parent;
   const oldPos = mesh.position.clone();
