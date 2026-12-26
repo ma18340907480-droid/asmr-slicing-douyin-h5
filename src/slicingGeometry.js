@@ -2,7 +2,7 @@ import * as THREE from 'three';
 const EPS=1e-7, WELD=1e-5; // match Float32 clipping precision and the geometric validation tolerance
 const key=p=>[p.x,p.y,p.z].map(v=>Math.round(v/WELD)).join(',');
 function build(values,surfaceVertexCount){
- const vertices=[],buckets=new Map(),rawFaces=[],rawSeen=new Set();
+ const vertices=[],buckets=new Map(),rawFaces=[],rawSeen=new Set(),materialVertexIds=[new Set(),new Set()];
  const cell=(x,y,z)=>`${x},${y},${z}`;
  const vertexId=p=>{
   const cx=Math.floor(p.x/WELD),cy=Math.floor(p.y/WELD),cz=Math.floor(p.z/WELD),limit=WELD*WELD;
@@ -28,24 +28,19 @@ function build(values,surfaceVertexCount){
   if(new THREE.Vector3().crossVectors(ab,ac).lengthSq()<1e-24)continue;
   const rawKey=[...tri].sort((a,b)=>a-b).join(':');
   if(rawSeen.has(rawKey))continue;rawSeen.add(rawKey);
-  rawFaces.push({tri,material:i<surfaceVertexCount*3?0:1});
+  const material=i<surfaceVertexCount*3?0:1;for(const id of tri)materialVertexIds[material].add(id);rawFaces.push({tri,material});
  }
- const faces=[[],[]],seen=new Set(),edgeTol=EPS*4,tol2=edgeTol*edgeTol,originalVertexCount=vertices.length/3;
+ const faces=[[],[]],seen=new Set(),edgeTol=EPS*4,tol2=edgeTol*edgeTol;
  // Conform triangle edges only to vertices that are numerically on the segment.
  // WELD is intentionally reserved for vertex identity: using it as a distance
  // tolerance here falsely snaps nearby, off-edge contour points onto long edges,
  // creating overlapping cap faces and non-manifold edge incidence.
  for(const {tri,material} of rawFaces){
-  // Cap triangles already come from a constrained polygon triangulation whose
-  // boundary edges are checked against the contour. Do not run the generic
-  // surface T-junction splitter over caps: nearby shell vertices can lie just
-  // off a cap diagonal and spuriously split a valid narrow cap face.
-  if(material===1){const key=[...tri].sort((a,b)=>a-b).join(':');if(!seen.has(key)){seen.add(key);faces[1].push(...tri);}continue;}
-  const boundary=[];let subdivided=false;
+  const boundary=[];let subdivided=false,candidateIds=materialVertexIds[material];
   for(let e=0;e<3;e++){
    const ia=tri[e],ib=tri[(e+1)%3],a=new THREE.Vector3(...vertices.slice(ia*3,ia*3+3)),b=new THREE.Vector3(...vertices.slice(ib*3,ib*3+3)),ab=b.clone().sub(a),len2=ab.lengthSq();
    const on=[];
-   for(let id=0;id<originalVertexCount;id++){
+   for(const id of candidateIds){
     if(id===ia||id===ib)continue;
     const q=new THREE.Vector3(...vertices.slice(id*3,id*3+3)),t=q.clone().sub(a).dot(ab)/len2;
     if(t<=edgeTol/Math.sqrt(len2)||t>=1-edgeTol/Math.sqrt(len2))continue;
