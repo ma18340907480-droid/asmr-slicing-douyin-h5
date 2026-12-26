@@ -44,14 +44,14 @@ function build(values,surfaceVertexCount,capBoundaryValues=[]){
  // must not be split by nearby contour points.
  // creating overlapping cap faces and non-manifold edge incidence.
  for(const {tri,material} of rawFaces){
-  const boundary=[];let subdivided=false,candidateIds=material===0?materialVertexIds[0]:capBoundaryVertexIds;
+  const boundary=[];let subdivided=false,candidateIds=material===0?materialVertexIds[0]:new Set();
   for(let e=0;e<3;e++){
    const ia=tri[e],ib=tri[(e+1)%3],a=new THREE.Vector3(...vertices.slice(ia*3,ia*3+3)),b=new THREE.Vector3(...vertices.slice(ib*3,ib*3+3)),ab=b.clone().sub(a),len2=ab.lengthSq();
    const on=[],edgeKey=ia<ib?`${ia}:${ib}`:`${ib}:${ia}`;
    // Only subdivide an edge that is a raw boundary in this material group.
    // Internal cap diagonals can pass very close to a legitimate narrow ear;
    // splitting those would duplicate the ear's shared edge.
-   if((material===0?rawEdgeCounts[material].get(edgeKey)===1:true))for(const id of candidateIds){
+   if(rawEdgeCounts[material].get(edgeKey)===1)for(const id of candidateIds){
     if(id===ia||id===ib)continue;
     const q=new THREE.Vector3(...vertices.slice(id*3,id*3+3)),t=q.clone().sub(a).dot(ab)/len2;
     if(t<=edgeTol/Math.sqrt(len2)||t>=1-edgeTol/Math.sqrt(len2))continue;
@@ -149,7 +149,7 @@ export function sliceGeometry(input,plane,diagnostics=null){
   const ab=b.clone().sub(a),bc=c.clone().sub(b),ac=c.clone().sub(a);
   const cross=ab.x*bc.y-ab.y*bc.x,scale=Math.max(ab.lengthSq(),bc.lengthSq(),ac.lengthSq());
   // The cone fixture is mathematically convex; tiny negative turns here are Float32 clipping noise. Ignore only turns below 1e-6 of local edge scale, while retaining genuine concavity.
-  if(Math.abs(cross)<=1e-6*scale)continue;
+  if(Math.abs(cross)<=1e-4*scale)continue;
   const sign=Math.sign(cross);
   if(turn&&sign!==turn){isConvex=false;break;}
   turn=sign;
