@@ -148,9 +148,11 @@ export function sliceGeometry(input,plane,diagnostics=null){
  const cap=[];
  for(const tri of triangles){
   const a=p3[tri[0]],b=p3[tri[1]],c=p3[tri[2]];
-  const signed=(contour[tri[1]].x-contour[tri[0]].x)*(contour[tri[2]].y-contour[tri[0]].y)-(contour[tri[1]].y-contour[tri[0]].y)*(contour[tri[2]].x-contour[tri[0]].x);
-  // Keep valid narrow cap faces; reject only numerically zero-area triangles.
-  if(Math.abs(signed)<1e-12)continue;
+  const ab2=contour[tri[1]].clone().sub(contour[tri[0]]),ac2=contour[tri[2]].clone().sub(contour[tri[0]]),bc2=contour[tri[2]].clone().sub(contour[tri[1]]);
+  const signed=ab2.x*ac2.y-ab2.y*ac2.x,maxEdgeSq=Math.max(ab2.lengthSq(),ac2.lengthSq(),bc2.lengthSq());
+  // Reject numerically collinear cap ears relative to their own edge scale,
+  // while retaining genuinely narrow but well-shaped triangles.
+  if(Math.abs(signed)<=1e-8*maxEdgeSq)continue;
   if(signed>0)cap.push(...a.toArray(),...b.toArray(),...c.toArray());
   else cap.push(...a.toArray(),...c.toArray(),...b.toArray());
  }
