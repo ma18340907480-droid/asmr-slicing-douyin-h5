@@ -37,17 +37,22 @@ export function sliceGeometry(input,plane){
  // second, independently reconstructed set of triangle-plane intersections.
  // This guarantees cap edges reuse the same Float32 coordinates as the shell.
  segments.length=0;points.clear();
- const boundary=new Set();
+ const boundary=new Map();
  for(let i=0;i<pos.length;i+=9){
   const tri=[0,1,2].map(k=>new THREE.Vector3(pos[i+k*3],pos[i+k*3+1],pos[i+k*3+2]));
   for(let e=0;e<3;e++){
    const a=tri[e],b=tri[(e+1)%3];
    if(Math.abs(plane.distanceToPoint(a))>EPS*4||Math.abs(plane.distanceToPoint(b))>EPS*4||a.distanceToSquared(b)<=EPS*EPS)continue;
    const ka=key(a),kb=key(b),edge=ka<kb?ka+'|'+kb:kb+'|'+ka;
-   if(boundary.has(edge))continue;
-   boundary.add(edge);points.set(ka,a);points.set(kb,b);segments.push([ka,kb]);
+   const item=boundary.get(edge);
+   if(item)item.count++;
+   else boundary.set(edge,{ka,kb,count:1});
+   points.set(ka,a);points.set(kb,b);
   }
  }
+ // A cut-plane edge shared by two clipped surface triangles is internal,
+ // so cancel even incidences. Only edges appearing once form the cap rim.
+ for(const {ka,kb,count} of boundary.values())if(count===1)segments.push([ka,kb]);
  if(pos.length<9||neg.length<9||segments.length<3){if(src!==input)src.dispose();return null;}
  const adj=new Map();for(const [a,b] of segments){if(!adj.has(a))adj.set(a,new Set());if(!adj.has(b))adj.set(b,new Set());adj.get(a).add(b);adj.get(b).add(a);}if([...adj.values()].some(x=>x.size!==2)){if(src!==input)src.dispose();return null;}
  const start=adj.keys().next().value,loop=[start];let prev=null,cur=start;for(let i=0;i<=adj.size;i++){const next=[...adj.get(cur)].find(x=>x!==prev);if(!next||next===start)break;if(loop.includes(next)){if(src!==input)src.dispose();return null;}loop.push(next);prev=cur;cur=next;}if(loop.length!==adj.size||!adj.get(cur).has(start)){if(src!==input)src.dispose();return null;}
