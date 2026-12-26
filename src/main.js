@@ -263,7 +263,7 @@ function playCutSound(distance, shape, comboCount = 1) {
   if (!soundOn) return; ensureAudio(); if (!audioCtx) return;
   const now = audioCtx.currentTime; const speed = THREE.MathUtils.clamp(distance * 2.4, .3, 1.8);
   const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer(.22); const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = shape === 'jelly' ? 1050 : shape === 'sand' ? 1650 : shape === 'soap' ? 3100 : 2200;
-  const gain = audioCtx.createGain(); gain.gain.setValueAtTime(.0001, now); gain.gain.exponentialRampToValueAtTime(.17 * speed, now + .018); gain.gain.exponentialRampToValueAtTime(.0001, now + .2);
+  const gain = audioCtx.createGain(); gain.gain.setValueAtTime(.0001, now); gain.gain.exponentialRampToValueAtTime(Math.min(.24, .17 * speed * (1 + Math.min(comboCount - 1, 4) * .08)), now + .018); gain.gain.exponentialRampToValueAtTime(.0001, now + .2);
   src.connect(filter).connect(gain).connect(audioCtx.destination); src.start(now); src.stop(now + .23);
   const osc = audioCtx.createOscillator(); const og = audioCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(shape === 'jelly' ? 390 : shape === 'soap' ? 260 : 180, now); osc.frequency.exponentialRampToValueAtTime(80, now + .12); og.gain.setValueAtTime(.0001, now); og.gain.exponentialRampToValueAtTime(.045, now + .012); og.gain.exponentialRampToValueAtTime(.0001, now + .15); osc.connect(og).connect(audioCtx.destination); osc.start(now); osc.stop(now + .16);
 }
