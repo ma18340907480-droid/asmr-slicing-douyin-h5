@@ -38,7 +38,7 @@ function build(values,surfaceVertexCount,capBoundaryValues=[]){
   // candidates for edge conformity on both sides so shell and cap receive
   // identical boundary subdivisions, without considering off-plane vertices.
   // Only the shell needs extra rim candidates. The cap triangulation already contains every contour vertex; re-tessellating cap ears with unrelated collinear rim points can create overlapping faces and non-manifold edges.
-  for(let i=0;i<capBoundaryValues.length;i+=3){const id=vertexId(new THREE.Vector3(capBoundaryValues[i],capBoundaryValues[i+1],capBoundaryValues[i+2]));materialVertexIds[0].add(id);}
+  for(let i=0;i<capBoundaryValues.length;i+=3){const id=vertexId(new THREE.Vector3(capBoundaryValues[i],capBoundaryValues[i+1],capBoundaryValues[i+2]));materialVertexIds[0].add(id);materialVertexIds[1].add(id);}
  // Conform only raw boundary edges to numerically incident vertices.
  // WELD is reserved for vertex identity; internal edges are already shared and
  // must not be split by nearby contour points.
